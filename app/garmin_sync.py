@@ -18,7 +18,12 @@ from garminconnect import (
 )
 
 from app.analyzer import analyze_garmin_data, build_demo_wrapped
-from app.security import EphemeralVault
+from app.security import (
+    EphemeralVault,
+    compute_account_hash,
+    create_password_verifier,
+    verify_password,
+)
 from app.storage import WrappedStore
 
 logger = logging.getLogger("garmin_wrapped.sync")
@@ -125,15 +130,48 @@ class SyncManager:
             else:
                 q.put_nowait(snapshot)
 
-    async def start_live_sync(self, email: str, password: str) -> SyncJob:
-        """Encrypt credentials in memory and launch background Garmin sync."""
+    async def start_live_sync(
+        self, email: str, password: str, *, force_refresh: bool = False
+    ) -> SyncJob:
+        """Check salted scrypt cache first; otherwise encrypt credentials in memory and launch Garmin sync."""
         self._loop = asyncio.get_running_loop()
         job_id = secrets.token_urlsafe(10)
+        year = date.today().year
+        account_hash = compute_account_hash(email, year)
+
+        if not force_refresh:
+            candidates = self.store.find_cached_candidates(account_hash)
+            for cached_share_id, verifier in candidates:
+                matched = await asyncio.to_thread(verify_password, password, verifier)
+                if matched:
+                    job = SyncJob(
+                        job_id=job_id,
+                        status="ready",
+                        progress=100,
+                        message="Found your cached Garmin Wrapped — loaded instantly!",
+                        wrapped_id=cached_share_id,
+                        share_url=f"/w/{cached_share_id}",
+                    )
+                    self._jobs[job_id] = job
+                    return job
+
         job = SyncJob(job_id=job_id, status="queued", progress=5, message="Credentials encrypted in memory. Starting sync…")
         self._jobs[job_id] = job
 
-        # Seal credentials in AES-256-GCM volatile memory; never touch disk or logs.
-        self.vault.seal(f"cred:{job_id}", {"email": email, "password": password}, ttl_seconds=180)
+        # Compute salted scrypt verifier (one-way hash) for caching after Garmin login succeeds
+        auth_verifier = await asyncio.to_thread(create_password_verifier, password)
+
+        # Seal plaintext credentials in AES-256-GCM volatile memory; never touch disk or logs.
+        self.vault.seal(
+            f"cred:{job_id}",
+            {
+                "email": email,
+                "password": password,
+                "account_hash": account_hash,
+                "auth_verifier": auth_verifier,
+            },
+            ttl_seconds=180,
+        )
         asyncio.create_task(self._run_live_job(job_id))
         return job
 
@@ -195,13 +233,23 @@ class SyncManager:
                 return
 
             client = Garmin(creds["email"], creds["password"], return_on_mfa=True)
+            account_hash = creds.get("account_hash")
+            auth_verifier = creds.get("auth_verifier")
             # Clear local dict reference promptly
             creds.clear()
 
             mfa_status, client_state = await asyncio.to_thread(client.login)
             if mfa_status == "needs_mfa":
                 # Encrypt MFA session cookies in volatile memory with 5-min TTL
-                self.vault.seal(f"mfa:{job_id}", {"client_state": client_state}, ttl_seconds=300)
+                self.vault.seal(
+                    f"mfa:{job_id}",
+                    {
+                        "client_state": client_state,
+                        "account_hash": account_hash,
+                        "auth_verifier": auth_verifier,
+                    },
+                    ttl_seconds=300,
+                )
                 self._emit(
                     job,
                     status="mfa_required",
@@ -210,7 +258,7 @@ class SyncManager:
                 )
                 return
 
-            await self._fetch_and_finalize(job, client)
+            await self._fetch_and_finalize(job, client, account_hash=account_hash, auth_verifier=auth_verifier)
 
         except GarminConnectAuthenticationError:
             self._emit(
@@ -250,9 +298,11 @@ class SyncManager:
                 self._emit(job, status="error", error="MFA session expired. Please sign in again.")
                 return
             client = Garmin()
+            account_hash = sealed.get("account_hash")
+            auth_verifier = sealed.get("auth_verifier")
             await asyncio.to_thread(client.resume_login, sealed["client_state"], mfa_code)
             sealed.clear()
-            await self._fetch_and_finalize(job, client)
+            await self._fetch_and_finalize(job, client, account_hash=account_hash, auth_verifier=auth_verifier)
         except GarminConnectAuthenticationError:
             self._emit(
                 job,
@@ -264,7 +314,14 @@ class SyncManager:
             logger.warning("MFA resume failed: %s", type(exc).__name__)
             self._emit(job, status="error", error=f"MFA verification failed: {exc}", message="MFA failed.")
 
-    async def _fetch_and_finalize(self, job: SyncJob, client: Garmin) -> None:
+    async def _fetch_and_finalize(
+        self,
+        job: SyncJob,
+        client: Garmin,
+        *,
+        account_hash: str | None = None,
+        auth_verifier: str | None = None,
+    ) -> None:
         self._emit(job, status="fetching_activities", progress=40, message="Fetching the last year of activities…")
         today = date.today()
         one_year_ago = today - timedelta(days=365)
@@ -312,7 +369,12 @@ class SyncManager:
             period_label=f"{one_year_ago.strftime('%b %Y')} – {today.strftime('%b %Y')}",
             year=today.year,
         )
-        share_id = self.store.save(report, is_demo=False)
+        share_id = self.store.save(
+            report,
+            is_demo=False,
+            account_hash=account_hash,
+            auth_verifier=auth_verifier,
+        )
         self._emit(
             job,
             status="ready",

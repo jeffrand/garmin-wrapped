@@ -433,6 +433,22 @@ h1, h2, h3, .brand-text, .pc-big, .pc-title, .slide-title, .big-metric {
   line-height: 1.45;
 }
 
+.checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.checkbox-row input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--garmin-blue);
+  cursor: pointer;
+}
+
 .error-banner {
   margin: 0;
   padding: 10px 12px;

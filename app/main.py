@@ -25,6 +25,7 @@ DATA_DIR = Path(os.getenv("DATA_DIR", str(ROOT_DIR / "data")))
 class SyncRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=254)
     password: str = Field(..., min_length=1, max_length=256)
+    force_refresh: bool = False
 
 
 class MfaRequest(BaseModel):
@@ -59,8 +60,16 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
 
     @app.post("/api/sync")
     async def start_sync(body: SyncRequest) -> dict[str, Any]:
-        job = await sync_manager.start_live_sync(body.email.strip(), body.password)
-        return {"job_id": job.job_id, "status": job.status}
+        job = await sync_manager.start_live_sync(
+            body.email.strip(), body.password, force_refresh=body.force_refresh
+        )
+        return {
+            "job_id": job.job_id,
+            "status": job.status,
+            "wrapped_id": job.wrapped_id,
+            "share_url": job.share_url,
+            "cached": job.status == "ready" and job.wrapped_id is not None,
+        }
 
     @app.post("/api/sync/{job_id}/mfa")
     async def submit_mfa(job_id: str, body: MfaRequest) -> dict[str, Any]:

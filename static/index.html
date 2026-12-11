@@ -85,6 +85,11 @@
               </div>
             </div>
 
+            <label class="checkbox-row" for="force-refresh">
+              <input type="checkbox" id="force-refresh" name="force_refresh">
+              <span>Force fresh pull from Garmin (skip saved cache)</span>
+            </label>
+
             <p id="form-error" class="error-banner" role="alert" hidden></p>
 
             <button type="submit" id="sync-submit" class="btn btn-primary">
@@ -248,7 +253,7 @@
     <div class="privacy-dialog-body">
       <p><strong>Garmin Wrapped</strong> is built to keep your fitness data minimal, transparent, and under your control:</p>
       <ul>
-        <li><strong>Credentials &amp; MFA:</strong> Your Garmin email, password, and any 2-step verification session cookies are encrypted in volatile RAM (AES-256-GCM) only while your background sync runs. They are never logged, never saved to disk or any database, and are deleted immediately after login.</li>
+        <li><strong>Credentials &amp; MFA:</strong> Your Garmin email, password, and any 2-step verification session cookies are encrypted in volatile RAM (AES-256-GCM) only while your background sync runs. Plaintext credentials are never logged or saved to disk. To avoid re-downloading from Garmin on repeat sign-ins, we store only a one-way salted <code>scrypt</code> hash verifier for the current year.</li>
         <li><strong>Raw Garmin Data:</strong> Full activity lists, raw GPS routes, exact home coordinates, heart-rate streams, and raw wellness logs are processed in memory only and discarded immediately after generating your slides.</li>
         <li><strong>Shareable Links (<code>/w/&lt;id&gt;</code>):</strong> Only the final aggregated Wrapped summary JSON (slide totals, sport highlights, general city/area names, and daily workout minute buckets) is stored so your shareable link works. Anyone with your link can view that summary.</li>
       </ul>

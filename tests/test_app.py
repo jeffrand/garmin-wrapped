@@ -263,3 +263,35 @@ def test_live_sync_with_mfa_flow(tmp_path: Path):
             assert wrapped["is_demo"] is False
             # Ensure password never appears in stored report
             assert "MySecretPassword" not in str(wrapped)
+
+            # 2nd sign-in with same email (different case) + password hits salted scrypt cache without calling Garmin!
+            cached_res = client.post(
+                "/api/sync",
+                json={"email": "JORDAN@example.com", "password": "MySecretPassword"},
+            )
+            assert cached_res.status_code == 200
+            cached_body = cached_res.json()
+            assert cached_body["cached"] is True
+            assert cached_body["status"] == "ready"
+            assert cached_body["wrapped_id"] == poll["wrapped_id"]
+
+            # Wrong password must NOT return cached Wrapped
+            wrong_res = client.post(
+                "/api/sync",
+                json={"email": "jordan@example.com", "password": "WrongPassword!"},
+            )
+            assert wrong_res.status_code == 200
+            assert wrong_res.json()["cached"] is False
+
+            # force_refresh=True bypasses cache even with correct password
+            force_res = client.post(
+                "/api/sync",
+                json={"email": "jordan@example.com", "password": "MySecretPassword", "force_refresh": True},
+            )
+            assert force_res.status_code == 200
+            assert force_res.json()["cached"] is False
+
+            # Confirm raw SQLite file never contains plaintext email or password
+            raw_db_bytes = (tmp_path / "mfa.db").read_bytes()
+            assert b"MySecretPassword" not in raw_db_bytes
+            assert b"jordan@example.com" not in raw_db_bytes

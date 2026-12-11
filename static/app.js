@@ -7,6 +7,7 @@
   const syncForm = document.getElementById("sync-form");
   const emailInput = document.getElementById("email");
   const passwordInput = document.getElementById("password");
+  const forceRefreshInput = document.getElementById("force-refresh");
   const togglePasswordBtn = document.getElementById("toggle-password");
   const formError = document.getElementById("form-error");
   const demoBtn = document.getElementById("demo-btn");
@@ -200,13 +201,14 @@
 
     const email = emailInput.value.trim();
     const password = passwordInput.value;
+    const forceRefresh = Boolean(forceRefreshInput && forceRefreshInput.checked);
     if (!email || !password) {
       formError.textContent = "Please enter both your Garmin Connect email and password.";
       formError.hidden = false;
       return;
     }
 
-    enterProgressMode("Syncing with Garmin Connect…", "Encrypting credentials in memory and starting worker…");
+    enterProgressMode("Checking saved Wrapped…", "Verifying credentials and checking for a cached report…");
     // Clear password field immediately after capture
     passwordInput.value = "";
 
@@ -214,14 +216,20 @@
       const res = await fetch("/api/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, force_refresh: forceRefresh }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw new Error(err.detail || "Could not start background sync.");
       }
-      const { job_id } = await res.json();
-      subscribeToJob(job_id);
+      const data = await res.json();
+      if (data.cached && data.wrapped_id) {
+        updateProgressBar(100);
+        await loadWrapped(data.wrapped_id, true);
+        showToast("Loaded your saved Wrapped instantly!");
+        return;
+      }
+      subscribeToJob(data.job_id);
     } catch (err) {
       progressError.textContent = err.message;
       progressError.hidden = false;

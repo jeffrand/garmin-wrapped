@@ -7,14 +7,42 @@ and are deleted immediately upon first consumption (pop).
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
+import secrets
 import threading
 import time
 from dataclasses import dataclass
 from typing import Any
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+
+def compute_account_hash(email: str, year: int) -> str:
+    """One-way SHA-256 lookup key for normalized email + year (never stores plaintext email)."""
+    normalized = f"{email.strip().lower()}:{int(year)}".encode("utf-8")
+    return hashlib.sha256(normalized).hexdigest()
+
+
+def create_password_verifier(password: str) -> str:
+    """Create a memory-hard random-salted scrypt verifier (never stores plaintext password)."""
+    salt = secrets.token_bytes(16)
+    dk = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    return f"{salt.hex()}:{dk.hex()}"
+
+
+def verify_password(password: str, verifier: str) -> bool:
+    """Constant-time verification of a password against a stored scrypt verifier."""
+    try:
+        salt_hex, dk_hex = verifier.split(":", 1)
+        salt = bytes.fromhex(salt_hex)
+        expected = bytes.fromhex(dk_hex)
+    except (ValueError, AttributeError):
+        return False
+    actual = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    return hmac.compare_digest(actual, expected)
 
 
 @dataclass
