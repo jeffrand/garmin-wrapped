@@ -1,0 +1,1380 @@
+:root {
+  --garmin-blue: #007cc3;
+  --garmin-deep: #004c7a;
+  --garmin-cyan: #00b4d8;
+  --garmin-mint: #00c896;
+  --garmin-sun: #ffb703;
+  --garmin-coral: #ff6b35;
+  --ink: #0c1b2a;
+  --ink-soft: #43576b;
+  --surface: #ffffff;
+  --bg: #f2f9ff;
+  --radius: 22px;
+  --shadow-lg: 0 24px 60px rgba(0, 76, 122, 0.14);
+  --shadow-md: 0 12px 30px rgba(0, 76, 122, 0.1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, .brand-text, .pc-big, .pc-title, .slide-title, .big-metric {
+  font-family: "Outfit", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ---------- LANDING VIEW ---------- */
+.landing {
+  position: relative;
+  min-height: 100vh;
+  overflow-x: hidden;
+  background:
+    radial-gradient(circle at 12% 10%, rgba(0, 180, 216, 0.22), transparent 40%),
+    radial-gradient(circle at 88% 18%, rgba(0, 200, 150, 0.20), transparent 42%),
+    radial-gradient(circle at 75% 88%, rgba(255, 183, 3, 0.16), transparent 40%),
+    linear-gradient(180deg, #f5fbff 0%, #e7f5ff 100%);
+  padding: 24px clamp(18px, 4vw, 56px) 56px;
+}
+
+.bg-contours {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+.bg-contours svg {
+  width: 100%;
+  height: 100%;
+}
+
+.topbar,
+.hero-grid,
+.feature-strip {
+  position: relative;
+  z-index: 1;
+  max-width: 1200px;
+  margin-inline: auto;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: clamp(24px, 4vw, 48px);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--ink);
+  font-size: 1.15rem;
+  letter-spacing: 0.06em;
+}
+
+.delta-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--garmin-blue), var(--garmin-cyan));
+  color: #fff;
+  font-size: 0.95rem;
+  box-shadow: 0 8px 18px rgba(0, 124, 195, 0.32);
+}
+.delta-mark.small {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  font-size: 0.7rem;
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.privacy-pill {
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(0, 124, 195, 0.22);
+  color: var(--garmin-deep);
+  padding: 6px 12px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.privacy-pill:hover {
+  background: #fff;
+  border-color: var(--garmin-blue);
+}
+
+.inline-link-btn {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--garmin-blue);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Privacy Statement Native Dialog */
+.privacy-dialog {
+  width: min(520px, calc(100vw - 32px));
+  border: none;
+  border-radius: 24px;
+  padding: 0;
+  box-shadow: 0 28px 70px rgba(0, 44, 82, 0.32);
+  color: var(--ink);
+  background: #fff;
+}
+.privacy-dialog::backdrop {
+  background: rgba(12, 27, 42, 0.52);
+  backdrop-filter: blur(4px);
+}
+.privacy-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 22px 12px;
+  border-bottom: 1px solid #e6f2fa;
+}
+.privacy-dialog-head h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+.dialog-close {
+  border: none;
+  background: #eff7fd;
+  color: var(--ink);
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  font-size: 0.95rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.privacy-dialog-body {
+  padding: 16px 22px 8px;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+.privacy-dialog-body p {
+  margin: 0 0 12px;
+}
+.privacy-dialog-body ul {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.privacy-dialog-body strong {
+  color: var(--ink);
+}
+.privacy-foot {
+  font-size: 0.78rem;
+  opacity: 0.8;
+}
+.privacy-dialog-actions {
+  padding: 12px 22px 20px;
+}
+
+.pill-badge {
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(0, 124, 195, 0.18);
+  color: var(--garmin-deep);
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: clamp(28px, 5vw, 64px);
+  align-items: center;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(0, 124, 195, 0.1);
+  color: var(--garmin-blue);
+  font-weight: 800;
+  font-size: 0.78rem;
+  letter-spacing: 0.09em;
+  padding: 6px 14px;
+  border-radius: 999px;
+  margin-bottom: 16px;
+}
+
+.pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--garmin-mint);
+  box-shadow: 0 0 0 4px rgba(0, 200, 150, 0.25);
+}
+
+.hero-copy h1 {
+  margin: 0 0 14px;
+  font-size: clamp(2.15rem, 4.4vw, 3.45rem);
+  line-height: 1.06;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+.gradient-text {
+  background: linear-gradient(120deg, var(--garmin-blue) 0%, #00a8e8 48%, #00c896 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.subtitle {
+  margin: 0 0 24px;
+  font-size: 1.04rem;
+  line-height: 1.6;
+  color: var(--ink-soft);
+  max-width: 54ch;
+}
+
+/* Auth & Progress Cards */
+.auth-card,
+.progress-card {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(0, 124, 195, 0.14);
+  border-radius: var(--radius);
+  padding: 24px;
+  box-shadow: var(--shadow-lg);
+}
+
+.sync-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field label {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.forgot-link {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--garmin-blue);
+  text-decoration: none;
+}
+.forgot-link:hover {
+  text-decoration: underline;
+}
+
+.field input,
+.mfa-row input {
+  width: 100%;
+  padding: 13px 14px;
+  border-radius: 13px;
+  border: 1.5px solid #cfe3f4;
+  background: #f9fcff;
+  font: inherit;
+  font-size: 0.98rem;
+  color: var(--ink);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.field input:focus,
+.mfa-row input:focus {
+  outline: none;
+  border-color: var(--garmin-blue);
+  box-shadow: 0 0 0 4px rgba(0, 124, 195, 0.15);
+  background: #fff;
+}
+
+.password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.password-wrap input {
+  padding-right: 68px;
+}
+
+.icon-btn {
+  position: absolute;
+  right: 8px;
+  border: none;
+  background: rgba(0, 124, 195, 0.1);
+  color: var(--garmin-deep);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.icon-btn:hover {
+  background: rgba(0, 124, 195, 0.18);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 14px 18px;
+  border-radius: 14px;
+  border: none;
+  font: inherit;
+  font-weight: 800;
+  font-size: 0.98rem;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+.btn:active {
+  transform: scale(0.985);
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, var(--garmin-blue) 0%, #00a4e4 100%);
+  color: #fff;
+  box-shadow: 0 10px 24px rgba(0, 124, 195, 0.3);
+}
+.btn-primary:hover {
+  box-shadow: 0 14px 30px rgba(0, 124, 195, 0.4);
+}
+
+.btn-secondary {
+  background: linear-gradient(135deg, #e7fbf4 0%, #ddf4ff 100%);
+  color: var(--garmin-deep);
+  border: 1.5px solid rgba(0, 124, 195, 0.22);
+}
+.btn-secondary:hover {
+  background: linear-gradient(135deg, #d7f7eb 0%, #ccecff 100%);
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--garmin-blue);
+  margin-top: 10px;
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.divider::before,
+.divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #dbeaf6;
+}
+
+.security-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f0f9ff;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.error-banner {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: #fff1f2;
+  border: 1px solid #fecdd3;
+  color: #be123c;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+/* Progress & MFA */
+.progress-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.progress-header h2 {
+  margin: 0 0 4px;
+  font-size: 1.2rem;
+}
+.progress-header p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.spinner {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 3.5px solid #d5ecfa;
+  border-top-color: var(--garmin-blue);
+  flex-shrink: 0;
+  animation: spin 0.85s linear infinite;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.progress-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: #e1f1fb;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--garmin-blue), var(--garmin-cyan), var(--garmin-mint));
+  transition: width 0.35s ease;
+}
+
+.mfa-form {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mfa-form label {
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+.mfa-row {
+  display: flex;
+  gap: 10px;
+}
+.mfa-row .btn {
+  width: auto;
+  white-space: nowrap;
+}
+
+/* Hero Visual Preview Cards */
+.hero-visual {
+  display: grid;
+  place-items: center;
+  padding: 18px 0;
+}
+
+.preview-stack {
+  position: relative;
+  width: min(420px, 100%);
+  height: 430px;
+}
+
+.preview-card {
+  position: absolute;
+  border-radius: 26px;
+  padding: 20px;
+  color: #fff;
+  box-shadow: 0 24px 50px rgba(0, 62, 107, 0.22);
+}
+
+.card-back-left {
+  width: 210px;
+  top: 12px;
+  left: 0;
+  background: linear-gradient(145deg, #ff6b35, #ffb703);
+  transform: rotate(-7deg);
+}
+
+.card-back-right {
+  width: 200px;
+  top: 24px;
+  right: 0;
+  background: linear-gradient(145deg, #00c896, #0096c7);
+  transform: rotate(7deg);
+}
+
+.card-front {
+  width: 310px;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  background: linear-gradient(155deg, #0066b2 0%, #0096d6 55%, #00b4d8 100%);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  z-index: 2;
+}
+
+.pc-kicker {
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  opacity: 0.9;
+}
+.pc-big {
+  font-size: 2.3rem;
+  font-weight: 900;
+  line-height: 1.05;
+  margin-top: 6px;
+}
+.pc-unit {
+  font-size: 1rem;
+  opacity: 0.85;
+}
+.pc-sub {
+  font-size: 0.82rem;
+  opacity: 0.92;
+  margin-top: 2px;
+}
+.pc-spark {
+  width: 100%;
+  margin-top: 10px;
+}
+.pc-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 48px;
+  margin-top: 12px;
+}
+.pc-bars span {
+  flex: 1;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.pc-front-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  opacity: 0.92;
+}
+.pc-archetype {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+.pc-emoji {
+  font-size: 2.1rem;
+  background: rgba(255, 255, 255, 0.2);
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+}
+.pc-label {
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+  font-weight: 700;
+  opacity: 0.85;
+}
+.pc-title {
+  font-size: 1.45rem;
+  font-weight: 900;
+}
+.pc-route-art {
+  margin: 12px 0;
+  background: rgba(255, 255, 255, 0.13);
+  border-radius: 16px;
+  padding: 6px;
+}
+.pc-route-art svg {
+  width: 100%;
+  display: block;
+}
+.pc-stats-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
+  padding: 10px 6px;
+}
+.pc-stats-row strong {
+  display: block;
+  font-family: "Outfit", sans-serif;
+  font-size: 1.05rem;
+}
+.pc-stats-row span {
+  font-size: 0.7rem;
+  opacity: 0.9;
+}
+
+/* Feature Strip */
+.feature-strip {
+  margin-top: 44px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+.feat {
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(0, 124, 195, 0.12);
+  border-radius: 18px;
+  padding: 16px;
+  box-shadow: var(--shadow-md);
+}
+.feat span {
+  font-size: 1.4rem;
+  display: block;
+  margin-bottom: 6px;
+}
+.feat strong {
+  display: block;
+  font-size: 0.96rem;
+  margin-bottom: 4px;
+}
+.feat p {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--ink-soft);
+  line-height: 1.45;
+}
+
+/* ---------- WRAPPED STORY VIEW ---------- */
+.wrapped-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: radial-gradient(circle at top, #e1f4ff, #c5e8ff 60%, #dff9f0 100%);
+}
+
+.story-frame {
+  width: min(520px, 100%);
+  min-height: min(820px, calc(100vh - 32px));
+  border-radius: 30px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 30px 80px rgba(0, 56, 98, 0.28);
+  position: relative;
+  color: #fff;
+  background: linear-gradient(160deg, #007cc3, #00b4d8);
+  transition: background 0.35s ease;
+}
+
+/* Per-slide vibrant themes */
+.story-frame[data-theme="intro"] { background: linear-gradient(160deg, #0066b2 0%, #00a8e8 55%, #00d4aa 100%); }
+.story-frame[data-theme="sport_dna"] { background: linear-gradient(160deg, #005f99 0%, #0096c7 55%, #48cae4 100%); }
+.story-frame[data-theme="prs"] { background: linear-gradient(160deg, #ff5e3a 0%, #ff8c42 52%, #ffb703 100%); }
+.story-frame[data-theme="sport_highlights"] { background: linear-gradient(160deg, #0077b6 0%, #00b4d8 48%, #00c896 100%); }
+.story-frame[data-theme="locations"] { background: linear-gradient(160deg, #0077b6 0%, #00a896 52%, #02c39a 100%); }
+.story-frame[data-theme="rhythm"] { background: linear-gradient(160deg, #0077b6 0%, #00b4d8 52%, #90e0ef 100%); }
+.story-frame[data-theme="heatmaps"] { background: linear-gradient(160deg, #005f73 0%, #0a9396 52%, #00b4d8 100%); }
+.story-frame[data-theme="streaks"] { background: linear-gradient(160deg, #00a878 0%, #00c896 52%, #00b4d8 100%); }
+.story-frame[data-theme="steps"] { background: linear-gradient(160deg, #0284c7 0%, #38bdf8 52%, #34d399 100%); }
+.story-frame[data-theme="recovery"] { background: linear-gradient(160deg, #2563eb 0%, #6366f1 55%, #06b6d4 100%); }
+.story-frame[data-theme="readiness"] { background: linear-gradient(160deg, #0f766e 0%, #0284c7 52%, #4f46e5 100%); }
+.story-frame[data-theme="quirky_awards"] { background: linear-gradient(160deg, #ec4899 0%, #f97316 55%, #facc15 100%); }
+.story-frame[data-theme="yoy"] { background: linear-gradient(160deg, #0d9488 0%, #0284c7 55%, #3b82f6 100%); }
+.story-frame[data-theme="finale"] { background: linear-gradient(160deg, #004e89 0%, #007cc3 48%, #00c896 100%); }
+
+.story-hud {
+  padding: 14px 18px 8px;
+  z-index: 2;
+}
+
+.story-progress {
+  display: flex;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+.seg {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.32);
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+.seg.done,
+.seg.active {
+  background: #fff;
+}
+
+.story-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.story-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: "Outfit", sans-serif;
+  font-weight: 800;
+  font-size: 0.86rem;
+  letter-spacing: 0.06em;
+}
+
+.demo-pill {
+  background: rgba(255, 255, 255, 0.24);
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+}
+
+.story-actions {
+  display: flex;
+  gap: 6px;
+}
+.hud-btn {
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 6px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.hud-btn:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.slide-stage {
+  flex: 1;
+  padding: 14px 24px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+  view-transition-name: slide-stage;
+  outline: none;
+}
+
+.slide-kicker {
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.9;
+}
+
+.slide-title {
+  margin: 0;
+  font-size: clamp(1.9rem, 5vw, 2.55rem);
+  line-height: 1.06;
+  font-weight: 900;
+}
+
+.slide-sub {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.5;
+  opacity: 0.94;
+}
+
+.big-metric {
+  font-size: clamp(3rem, 10vw, 4.4rem);
+  font-weight: 900;
+  line-height: 0.98;
+  letter-spacing: -0.02em;
+}
+
+.glass-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.glass-tile {
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(8px);
+  border-radius: 18px;
+  padding: 14px;
+}
+.glass-tile .tile-val {
+  font-family: "Outfit", sans-serif;
+  font-size: 1.5rem;
+  font-weight: 900;
+  line-height: 1.1;
+}
+.glass-tile .tile-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  opacity: 0.88;
+  margin-top: 4px;
+}
+.glass-tile .tile-sub {
+  font-size: 0.76rem;
+  opacity: 0.82;
+  margin-top: 4px;
+}
+
+.callout-banner {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 16px;
+  padding: 12px 16px;
+  font-weight: 700;
+  font-size: 0.94rem;
+}
+
+/* Sport breakdown bars */
+.sport-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sport-row {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+.sport-row-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.88rem;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.bar-bg {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+.bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #fff;
+}
+
+/* Monthly chart */
+.month-chart {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 5px;
+  align-items: end;
+  height: 145px;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+  padding: 14px 10px 10px;
+}
+.m-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  justify-content: flex-end;
+}
+.m-bar {
+  width: 100%;
+  min-height: 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.65);
+}
+.m-bar.peak {
+  background: #ffd166;
+  box-shadow: 0 0 12px rgba(255, 209, 102, 0.65);
+}
+.m-lbl {
+  font-size: 0.64rem;
+  font-weight: 700;
+  opacity: 0.88;
+}
+
+/* Awards list */
+.award-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.award-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  border-radius: 16px;
+  padding: 12px 14px;
+}
+.award-emoji {
+  font-size: 1.7rem;
+  flex-shrink: 0;
+}
+.award-card strong {
+  display: block;
+  font-family: "Outfit", sans-serif;
+  font-size: 1.02rem;
+}
+.award-card span {
+  font-size: 0.8rem;
+  opacity: 0.9;
+}
+
+/* YoY Delta pill */
+.delta-pill {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.24);
+}
+.delta-pill.up {
+  background: rgba(0, 245, 160, 0.28);
+}
+
+/* ---------- SLEEP & READINESS GRAPHS ---------- */
+.chart-card {
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 18px;
+  padding: 12px 14px 10px;
+}
+.chart-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  margin-bottom: 6px;
+  opacity: 0.94;
+}
+.line-chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+/* Readiness stacked bar */
+.readiness-stack {
+  display: flex;
+  height: 14px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.16);
+  margin: 8px 0;
+}
+.r-seg-prime { background: #38f9d7; }
+.r-seg-high { background: #4ade80; }
+.r-seg-mod { background: #ffd166; }
+.r-seg-low { background: #ff6b6b; }
+
+.readiness-legend {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+}
+.readiness-legend span {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 5px 4px;
+}
+
+/* ---------- WORKOUT HEATMAPS ---------- */
+.hm-card {
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 18px;
+  padding: 12px 14px;
+}
+.hm-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  margin-bottom: 8px;
+}
+.hm-sub {
+  font-size: 0.7rem;
+  font-weight: 600;
+  opacity: 0.88;
+}
+.cal-heatmap {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, 1fr);
+  gap: 2px;
+  width: 100%;
+}
+.cal-cell {
+  aspect-ratio: 1 / 1;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.cal-cell.l1 { background: rgba(167, 243, 208, 0.48); }
+.cal-cell.l2 { background: rgba(52, 211, 153, 0.72); }
+.cal-cell.l3 { background: #34d399; }
+.cal-cell.l4 { background: #ffd166; box-shadow: 0 0 6px rgba(255, 209, 102, 0.65); }
+
+.hm-legend {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  opacity: 0.88;
+}
+.hm-legend i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+}
+
+/* Day-of-week x Time-of-day heatmap */
+.wd-matrix {
+  display: grid;
+  grid-template-columns: 36px repeat(4, 1fr) 44px;
+  gap: 5px;
+  align-items: center;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+.wd-col-hdr {
+  text-align: center;
+  font-size: 0.65rem;
+  opacity: 0.85;
+  text-transform: uppercase;
+}
+.wd-cell {
+  height: 22px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  font-size: 0.66rem;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.86);
+}
+.wd-cell.l1 { background: rgba(167, 243, 208, 0.38); color: #fff; }
+.wd-cell.l2 { background: rgba(52, 211, 153, 0.62); color: #fff; }
+.wd-cell.l3 { background: #10b981; color: #fff; }
+.wd-cell.l4 { background: #ffd166; color: #0c1b2a; }
+.wd-hrs {
+  text-align: right;
+  font-size: 0.68rem;
+  opacity: 0.9;
+}
+
+/* ---------- POPULAR SPORT HIGHLIGHTS TABS ---------- */
+.sport-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.sport-tab {
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 7px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.sport-tab.active {
+  background: #fff;
+  color: var(--garmin-deep);
+  border-color: #fff;
+}
+
+/* ---------- LOCATION HIGHLIGHTS ---------- */
+.home-turf-card {
+  background: rgba(255, 255, 255, 0.2);
+  border: 1.5px solid rgba(255, 255, 255, 0.34);
+  border-radius: 20px;
+  padding: 14px 16px;
+}
+.home-turf-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  opacity: 0.9;
+}
+.home-turf-name {
+  font-family: "Outfit", sans-serif;
+  font-size: 1.65rem;
+  font-weight: 900;
+  margin: 4px 0 2px;
+}
+.away-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.away-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+.away-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.away-emoji {
+  font-size: 1.35rem;
+  flex-shrink: 0;
+}
+.away-item strong {
+  display: block;
+  font-family: "Outfit", sans-serif;
+  font-size: 0.98rem;
+}
+.away-item small {
+  display: block;
+  font-size: 0.74rem;
+  opacity: 0.88;
+}
+.away-dist {
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.22);
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+/* Finale Share Card */
+.finale-poster {
+  background: rgba(255, 255, 255, 0.14);
+  border: 1.5px solid rgba(255, 255, 255, 0.34);
+  border-radius: 22px;
+  padding: 18px;
+}
+.finale-stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-top: 12px;
+}
+.finale-stats div {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.finale-stats strong {
+  display: block;
+  font-family: "Outfit", sans-serif;
+  font-size: 1.25rem;
+}
+.finale-stats span {
+  font-size: 0.74rem;
+  opacity: 0.88;
+}
+.share-cta-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+.share-btn {
+  border: none;
+  border-radius: 14px;
+  padding: 13px 14px;
+  font: inherit;
+  font-weight: 800;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.share-btn.solid {
+  background: #fff;
+  color: var(--garmin-deep);
+}
+.share-btn.outline {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+}
+
+/* Story Bottom Nav */
+.story-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 18px 18px;
+}
+.nav-btn {
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  font-size: 0.88rem;
+  padding: 10px 18px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.nav-btn-primary {
+  background: #fff;
+  color: var(--garmin-deep);
+  border-color: #fff;
+}
+.nav-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.slide-counter {
+  font-size: 0.82rem;
+  font-weight: 700;
+  opacity: 0.88;
+}
+
+/* Toast */
+.toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--ink);
+  color: #fff;
+  padding: 11px 18px;
+  border-radius: 999px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.25);
+  z-index: 999;
+}
+
+/* ---------- DIRECTIONAL VIEW TRANSITIONS (Modern Web Guidance) ---------- */
+@keyframes slide-to-left {
+  to { transform: translateX(-28px); opacity: 0; }
+}
+@keyframes slide-from-right {
+  from { transform: translateX(28px); opacity: 0; }
+}
+@keyframes slide-to-right {
+  to { transform: translateX(28px); opacity: 0; }
+}
+@keyframes slide-from-left {
+  from { transform: translateX(-28px); opacity: 0; }
+}
+
+::view-transition-group(slide-stage) {
+  animation: 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html:active-view-transition-type(forward)::view-transition-old(slide-stage) {
+  animation-name: slide-to-left;
+}
+html:active-view-transition-type(forward)::view-transition-new(slide-stage) {
+  animation-name: slide-from-right;
+}
+html:active-view-transition-type(backward)::view-transition-old(slide-stage) {
+  animation-name: slide-to-right;
+}
+html:active-view-transition-type(backward)::view-transition-new(slide-stage) {
+  animation-name: slide-from-left;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(slide-stage),
+  ::view-transition-group(root) {
+    animation: none !important;
+  }
+  .spinner {
+    animation: none;
+  }
+}
+
+/* Responsive */
+@media (max-width: 920px) {
+  .hero-grid {
+    grid-template-columns: 1fr;
+  }
+  .hero-visual {
+    order: -1;
+  }
+  .preview-stack {
+    height: 360px;
+    transform: scale(0.92);
+  }
+  .feature-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 540px) {
+  .feature-strip {
+    grid-template-columns: 1fr;
+  }
+  .share-cta-row {
+    grid-template-columns: 1fr;
+  }
+}

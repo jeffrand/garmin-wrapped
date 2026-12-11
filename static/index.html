@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Garmin Wrapped — Your Year in Motion</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <!-- LANDING VIEW -->
+  <main id="landing-view" class="landing">
+    <div class="bg-contours" aria-hidden="true">
+      <svg viewBox="0 0 1440 900" preserveAspectRatio="none">
+        <path d="M-80,620 C220,480 420,760 760,540 C1040,360 1240,620 1520,420" fill="none" stroke="rgba(0,124,195,0.10)" stroke-width="2.5"/>
+        <path d="M-80,700 C260,550 480,820 820,600 C1120,410 1300,670 1540,490" fill="none" stroke="rgba(0,180,216,0.12)" stroke-width="2"/>
+        <path d="M-60,220 C300,90 540,310 920,140 C1180,30 1340,220 1520,120" fill="none" stroke="rgba(0,200,150,0.11)" stroke-width="2"/>
+      </svg>
+    </div>
+
+    <header class="topbar">
+      <a href="/" class="brand" aria-label="Garmin Wrapped Home">
+        <span class="delta-mark" aria-hidden="true">▲</span>
+        <span class="brand-text">GARMIN <strong>WRAPPED</strong></span>
+      </a>
+      <div class="topbar-right">
+        <button type="button" id="open-privacy-top" class="privacy-pill">🔒 Privacy Statement</button>
+        <span class="pill-badge">Unofficial Year-in-Review</span>
+      </div>
+    </header>
+
+    <section class="hero-grid">
+      <!-- Left: Pitch + Sign-In Card -->
+      <div class="hero-copy">
+        <div class="eyebrow">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          YOUR LAST 365 DAYS, UNPACKED
+        </div>
+        <h1>Turn your Garmin miles into a <span class="gradient-text">bright, shareable story.</span></h1>
+        <p class="subtitle">
+          Sync the last year of runs, rides, climbs, steps, and recovery into a bold multi-page Wrapped deck — complete with your Athlete Archetype, quirky awards, and a downloadable poster.
+        </p>
+
+        <!-- Auth / Sync Card -->
+        <div class="auth-card" id="auth-card">
+          <form id="sync-form" class="sync-form" novalidate>
+            <div class="field">
+              <label for="email">Garmin Connect Email</label>
+              <input
+                type="email"
+                id="email"
+                name="email"
+                autocomplete="username"
+                spellcheck="false"
+                enterkeyhint="next"
+                placeholder="you@example.com"
+                required
+              >
+            </div>
+
+            <div class="field">
+              <div class="label-row">
+                <label for="password">Password</label>
+                <a class="forgot-link" href="https://sso.garmin.com/" target="_blank" rel="noopener noreferrer">Forgot password?</a>
+              </div>
+              <div class="password-wrap">
+                <input
+                  type="password"
+                  id="password"
+                  name="password"
+                  autocomplete="current-password"
+                  enterkeyhint="done"
+                  placeholder="Enter your Garmin password"
+                  required
+                >
+                <button
+                  type="button"
+                  id="toggle-password"
+                  class="icon-btn"
+                  aria-label="Show password"
+                  aria-pressed="false"
+                >Show</button>
+              </div>
+            </div>
+
+            <p id="form-error" class="error-banner" role="alert" hidden></p>
+
+            <button type="submit" id="sync-submit" class="btn btn-primary">
+              <span>Sign In &amp; Sync My Year</span>
+              <span aria-hidden="true">→</span>
+            </button>
+          </form>
+
+          <div class="divider"><span>or preview instantly</span></div>
+
+          <button type="button" id="demo-btn" class="btn btn-secondary">
+            <span>⚡ Try 1-Click Demo Wrapped</span>
+          </button>
+
+          <div class="security-note">
+            <span class="lock-icon" aria-hidden="true">🔒</span>
+            <span><strong>AES-256-GCM encrypted in memory only.</strong> Your password is never written to disk, databases, or logs, and is discarded immediately after sync. <button type="button" id="open-privacy-inline" class="inline-link-btn">Read Privacy Statement</button></span>
+          </div>
+        </div>
+
+        <!-- Progress & MFA Card (hidden until sync starts) -->
+        <div class="progress-card" id="progress-card" hidden aria-live="polite">
+          <div class="progress-header">
+            <span class="spinner" aria-hidden="true"></span>
+            <div>
+              <h2 id="progress-title">Syncing with Garmin Connect…</h2>
+              <p id="progress-message">Encrypting credentials and queuing background worker…</p>
+            </div>
+          </div>
+
+          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar-wrap">
+            <div class="progress-fill" id="progress-fill" style="width: 8%"></div>
+          </div>
+
+          <!-- MFA Sub-form (shown only when Garmin requires 2FA) -->
+          <form id="mfa-form" class="mfa-form" hidden>
+            <label for="mfa-code">Enter your Garmin 2-Step Verification Code</label>
+            <div class="mfa-row">
+              <input
+                type="text"
+                id="mfa-code"
+                name="code"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                placeholder="123456"
+                required
+              >
+              <button type="submit" class="btn btn-primary">Verify Code</button>
+            </div>
+          </form>
+
+          <p id="progress-error" class="error-banner" role="alert" hidden></p>
+          <button type="button" id="reset-sync-btn" class="btn btn-ghost" hidden>← Back to Sign In</button>
+        </div>
+      </div>
+
+      <!-- Right: Bright Garmin Wrapped Visual Preview Showcase -->
+      <div class="hero-visual" aria-label="Sample Garmin Wrapped preview cards">
+        <div class="preview-stack">
+          <article class="preview-card card-back-left">
+            <span class="pc-kicker">PEAK CLIMB</span>
+            <div class="pc-big">2.6×</div>
+            <div class="pc-sub">Mt. Everest climbed</div>
+            <svg class="pc-spark" viewBox="0 0 180 54" aria-hidden="true">
+              <path d="M4,48 L36,34 L62,40 L94,16 L124,26 L154,6 L176,18" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </article>
+
+          <article class="preview-card card-back-right">
+            <span class="pc-kicker">BODY BATTERY</span>
+            <div class="pc-big">88<span class="pc-unit">/100</span></div>
+            <div class="pc-sub">Avg morning recharge</div>
+            <div class="pc-bars" aria-hidden="true">
+              <span style="height:45%"></span>
+              <span style="height:72%"></span>
+              <span style="height:60%"></span>
+              <span style="height:92%"></span>
+              <span style="height:78%"></span>
+              <span style="height:88%"></span>
+            </div>
+          </article>
+
+          <article class="preview-card card-front">
+            <div class="pc-front-top">
+              <span class="pc-badge">▲ GARMIN WRAPPED</span>
+              <span class="pc-year">2026</span>
+            </div>
+            <div class="pc-archetype">
+              <span class="pc-emoji">🏔️</span>
+              <div>
+                <div class="pc-label">ATHLETE ARCHETYPE</div>
+                <div class="pc-title">Vertical Hunter</div>
+              </div>
+            </div>
+            <div class="pc-route-art" aria-hidden="true">
+              <svg viewBox="0 0 280 96">
+                <defs>
+                  <linearGradient id="routeGrad" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stop-color="#00E5FF"/>
+                    <stop offset="50%" stop-color="#00F5A0"/>
+                    <stop offset="100%" stop-color="#FFD166"/>
+                  </linearGradient>
+                </defs>
+                <path d="M12,78 C46,72 52,26 92,34 C132,42 138,76 176,50 C208,28 228,16 268,24" fill="none" stroke="url(#routeGrad)" stroke-width="5" stroke-linecap="round"/>
+                <circle cx="12" cy="78" r="5" fill="#00E5FF"/>
+                <circle cx="268" cy="24" r="6" fill="#FFD166"/>
+              </svg>
+            </div>
+            <div class="pc-stats-row">
+              <div><strong>214</strong><span>Activities</span></div>
+              <div><strong>2,180 km</strong><span>Distance</span></div>
+              <div><strong>19d</strong><span>Best Streak</span></div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="feature-strip" aria-label="What is inside Garmin Wrapped">
+      <div class="feat"><span>🗺️</span><strong>Year in Motion</strong><p>Total distance, hours &amp; fun real-world scale</p></div>
+      <div class="feat"><span>🧬</span><strong>Sport DNA</strong><p>Your mix &amp; custom Athlete Archetype</p></div>
+      <div class="feat"><span>🏆</span><strong>Quirky Awards</strong><p>Earliest start, shortest effort &amp; pizza fuel</p></div>
+      <div class="feat"><span>📤</span><strong>1-Click Share</strong><p>Public link + 1080×1920 PNG poster card</p></div>
+    </section>
+  </main>
+
+  <!-- WRAPPED STORY VIEW -->
+  <section id="wrapped-view" class="wrapped-shell" hidden aria-label="Your Garmin Wrapped Story">
+    <div class="story-frame">
+      <header class="story-hud">
+        <div id="story-progress" class="story-progress" role="tablist" aria-label="Wrapped slides"></div>
+        <div class="story-bar">
+          <div class="story-brand">
+            <span class="delta-mark small" aria-hidden="true">▲</span>
+            <span id="story-meta">GARMIN WRAPPED</span>
+            <span id="demo-pill" class="demo-pill" hidden>DEMO</span>
+          </div>
+          <div class="story-actions">
+            <button type="button" id="hud-share-btn" class="hud-btn">Share</button>
+            <button type="button" id="hud-home-btn" class="hud-btn">Make Yours</button>
+          </div>
+        </div>
+      </header>
+
+      <div id="slide-stage" class="slide-stage" tabindex="0"></div>
+
+      <footer class="story-nav">
+        <button type="button" id="prev-slide" class="nav-btn" aria-label="Previous slide">← Prev</button>
+        <span id="slide-counter" class="slide-counter">1 / 10</span>
+        <button type="button" id="next-slide" class="nav-btn nav-btn-primary" aria-label="Next slide">Next →</button>
+      </footer>
+    </div>
+  </section>
+
+  <!-- Privacy Statement Dialog -->
+  <dialog id="privacy-dialog" class="privacy-dialog" aria-labelledby="privacy-title">
+    <div class="privacy-dialog-head">
+      <h2 id="privacy-title">🔒 Privacy &amp; Data Statement</h2>
+      <button type="button" id="close-privacy" class="dialog-close" aria-label="Close privacy statement">✕</button>
+    </div>
+    <div class="privacy-dialog-body">
+      <p><strong>Garmin Wrapped</strong> is built to keep your fitness data minimal, transparent, and under your control:</p>
+      <ul>
+        <li><strong>Credentials &amp; MFA:</strong> Your Garmin email, password, and any 2-step verification session cookies are encrypted in volatile RAM (AES-256-GCM) only while your background sync runs. They are never logged, never saved to disk or any database, and are deleted immediately after login.</li>
+        <li><strong>Raw Garmin Data:</strong> Full activity lists, raw GPS routes, exact home coordinates, heart-rate streams, and raw wellness logs are processed in memory only and discarded immediately after generating your slides.</li>
+        <li><strong>Shareable Links (<code>/w/&lt;id&gt;</code>):</strong> Only the final aggregated Wrapped summary JSON (slide totals, sport highlights, general city/area names, and daily workout minute buckets) is stored so your shareable link works. Anyone with your link can view that summary.</li>
+      </ul>
+      <p class="privacy-foot">Unofficial tool — not affiliated with or endorsed by Garmin Ltd.</p>
+    </div>
+    <div class="privacy-dialog-actions">
+      <button type="button" id="close-privacy-ok" class="btn btn-primary">Got it</button>
+    </div>
+  </dialog>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/static/card-export.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

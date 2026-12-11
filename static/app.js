@@ -1,0 +1,887 @@
+(() => {
+  const landingView = document.getElementById("landing-view");
+  const wrappedView = document.getElementById("wrapped-view");
+  const authCard = document.getElementById("auth-card");
+  const progressCard = document.getElementById("progress-card");
+
+  const syncForm = document.getElementById("sync-form");
+  const emailInput = document.getElementById("email");
+  const passwordInput = document.getElementById("password");
+  const togglePasswordBtn = document.getElementById("toggle-password");
+  const formError = document.getElementById("form-error");
+  const demoBtn = document.getElementById("demo-btn");
+
+  const progressTitle = document.getElementById("progress-title");
+  const progressMessage = document.getElementById("progress-message");
+  const progressFill = document.getElementById("progress-fill");
+  const progressBarWrap = document.getElementById("progress-bar-wrap");
+  const progressError = document.getElementById("progress-error");
+  const resetSyncBtn = document.getElementById("reset-sync-btn");
+
+  const mfaForm = document.getElementById("mfa-form");
+  const mfaCodeInput = document.getElementById("mfa-code");
+
+  const storyFrame = document.querySelector(".story-frame");
+  const storyProgress = document.getElementById("story-progress");
+  const storyMeta = document.getElementById("story-meta");
+  const demoPill = document.getElementById("demo-pill");
+  const slideStage = document.getElementById("slide-stage");
+  const slideCounter = document.getElementById("slide-counter");
+  const prevBtn = document.getElementById("prev-slide");
+  const nextBtn = document.getElementById("next-slide");
+  const hudShareBtn = document.getElementById("hud-share-btn");
+  const hudHomeBtn = document.getElementById("hud-home-btn");
+  const toastEl = document.getElementById("toast");
+
+  const privacyDialog = document.getElementById("privacy-dialog");
+  const openPrivacyTop = document.getElementById("open-privacy-top");
+  const openPrivacyInline = document.getElementById("open-privacy-inline");
+  const closePrivacy = document.getElementById("close-privacy");
+  const closePrivacyOk = document.getElementById("close-privacy-ok");
+
+  function showPrivacyDialog() {
+    if (privacyDialog && typeof privacyDialog.showModal === "function") {
+      privacyDialog.showModal();
+    }
+  }
+  function hidePrivacyDialog() {
+    if (privacyDialog && privacyDialog.open) {
+      privacyDialog.close();
+    }
+  }
+  if (openPrivacyTop) openPrivacyTop.addEventListener("click", showPrivacyDialog);
+  if (openPrivacyInline) openPrivacyInline.addEventListener("click", showPrivacyDialog);
+  if (closePrivacy) closePrivacy.addEventListener("click", hidePrivacyDialog);
+  if (closePrivacyOk) closePrivacyOk.addEventListener("click", hidePrivacyDialog);
+  if (privacyDialog) {
+    privacyDialog.addEventListener("click", (e) => {
+      if (e.target === privacyDialog) hidePrivacyDialog();
+    });
+  }
+
+  let activeJobId = null;
+  let activeEventSource = null;
+  let currentReport = null;
+  let currentSlideIdx = 0;
+  let selectedSportHighlightIdx = 0;
+  let toastTimer = null;
+
+  // ---------- Helpers ----------
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastEl.hidden = true;
+    }, 2800);
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function navigateTransition(updateDOM, direction) {
+    if (!document.startViewTransition) {
+      updateDOM();
+      return;
+    }
+    try {
+      document.startViewTransition({
+        update: updateDOM,
+        types: [direction],
+      });
+    } catch {
+      updateDOM();
+    }
+  }
+
+  // ---------- Password Show/Hide Toggle ----------
+  togglePasswordBtn.addEventListener("click", () => {
+    const isHidden = passwordInput.type === "password";
+    passwordInput.type = isHidden ? "text" : "password";
+    togglePasswordBtn.textContent = isHidden ? "Hide" : "Show";
+    togglePasswordBtn.setAttribute("aria-label", isHidden ? "Hide password" : "Show password");
+    togglePasswordBtn.setAttribute("aria-pressed", String(isHidden));
+  });
+
+  // ---------- Auth & Background Job Flow ----------
+  function enterProgressMode(title, msg) {
+    authCard.hidden = true;
+    progressCard.hidden = false;
+    progressError.hidden = true;
+    resetSyncBtn.hidden = true;
+    mfaForm.hidden = true;
+    progressTitle.textContent = title;
+    progressMessage.textContent = msg;
+    updateProgressBar(8);
+  }
+
+  function resetToAuth() {
+    if (activeEventSource) {
+      activeEventSource.close();
+      activeEventSource = null;
+    }
+    activeJobId = null;
+    progressCard.hidden = true;
+    authCard.hidden = false;
+    formError.hidden = true;
+  }
+
+  function updateProgressBar(pct) {
+    const clamped = Math.max(5, Math.min(100, Number(pct) || 0));
+    progressFill.style.width = `${clamped}%`;
+    progressBarWrap.setAttribute("aria-valuenow", String(clamped));
+  }
+
+  function subscribeToJob(jobId) {
+    activeJobId = jobId;
+    if (activeEventSource) activeEventSource.close();
+    const es = new EventSource(`/api/jobs/${encodeURIComponent(jobId)}/events`);
+    activeEventSource = es;
+
+    es.onmessage = async (event) => {
+      let data;
+      try {
+        data = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      updateProgressBar(data.progress);
+      if (data.message) progressMessage.textContent = data.message;
+
+      if (data.status === "mfa_required") {
+        progressTitle.textContent = "2-Step Verification Required";
+        mfaForm.hidden = false;
+        mfaCodeInput.value = "";
+        mfaCodeInput.focus();
+      } else if (data.status === "ready" && data.wrapped_id) {
+        es.close();
+        activeEventSource = null;
+        progressTitle.textContent = "All set! Opening your Wrapped…";
+        await loadWrapped(data.wrapped_id, true);
+      } else if (data.status === "error") {
+        es.close();
+        activeEventSource = null;
+        progressTitle.textContent = "Sync paused";
+        progressError.textContent = data.error || "Unable to complete Garmin sync.";
+        progressError.hidden = false;
+        mfaForm.hidden = true;
+        resetSyncBtn.hidden = false;
+      }
+    };
+
+    es.onerror = () => {
+      // Fallback poll if SSE drops temporarily
+      if (!activeJobId) return;
+      setTimeout(async () => {
+        if (!activeJobId) return;
+        try {
+          const res = await fetch(`/api/jobs/${encodeURIComponent(activeJobId)}`);
+          if (!res.ok) return;
+          const data = await res.json();
+          if (data.status === "ready" && data.wrapped_id) {
+            es.close();
+            await loadWrapped(data.wrapped_id, true);
+          }
+        } catch {
+          // ignore
+        }
+      }, 1200);
+    };
+  }
+
+  syncForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    formError.hidden = true;
+
+    const email = emailInput.value.trim();
+    const password = passwordInput.value;
+    if (!email || !password) {
+      formError.textContent = "Please enter both your Garmin Connect email and password.";
+      formError.hidden = false;
+      return;
+    }
+
+    enterProgressMode("Syncing with Garmin Connect…", "Encrypting credentials in memory and starting worker…");
+    // Clear password field immediately after capture
+    passwordInput.value = "";
+
+    try {
+      const res = await fetch("/api/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Could not start background sync.");
+      }
+      const { job_id } = await res.json();
+      subscribeToJob(job_id);
+    } catch (err) {
+      progressError.textContent = err.message;
+      progressError.hidden = false;
+      resetSyncBtn.hidden = false;
+    }
+  });
+
+  mfaForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!activeJobId) return;
+    const code = mfaCodeInput.value.trim();
+    if (!code) return;
+    mfaForm.hidden = true;
+    progressTitle.textContent = "Verifying MFA code…";
+    try {
+      const res = await fetch(`/api/sync/${encodeURIComponent(activeJobId)}/mfa`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Invalid MFA code.");
+      }
+    } catch (err) {
+      progressError.textContent = err.message;
+      progressError.hidden = false;
+      resetSyncBtn.hidden = false;
+    }
+  });
+
+  demoBtn.addEventListener("click", async () => {
+    enterProgressMode("Building Demo Garmin Wrapped…", "Queuing realistic 2-year athlete dataset…");
+    try {
+      const res = await fetch("/api/demo", { method: "POST" });
+      if (!res.ok) throw new Error("Failed to launch demo job.");
+      const { job_id } = await res.json();
+      subscribeToJob(job_id);
+    } catch (err) {
+      progressError.textContent = err.message;
+      progressError.hidden = false;
+      resetSyncBtn.hidden = false;
+    }
+  });
+
+  resetSyncBtn.addEventListener("click", resetToAuth);
+
+  // ---------- Wrapped Story Loader & Renderer ----------
+  async function loadWrapped(shareId, pushHistory = false) {
+    const res = await fetch(`/api/wrapped/${encodeURIComponent(shareId)}`);
+    if (!res.ok) {
+      showToast("That Wrapped link was not found.");
+      landingView.hidden = false;
+      wrappedView.hidden = true;
+      resetToAuth();
+      return;
+    }
+    currentReport = await res.json();
+    currentSlideIdx = 0;
+
+    if (pushHistory) {
+      window.history.pushState({ shareId }, "", `/w/${encodeURIComponent(shareId)}`);
+    }
+
+    storyMeta.textContent = `GARMIN WRAPPED • ${currentReport.year}`;
+    demoPill.hidden = !currentReport.is_demo;
+
+    landingView.hidden = true;
+    wrappedView.hidden = false;
+    renderSlide("forward", false);
+  }
+
+  function renderProgressSegments() {
+    const slides = currentReport.slides || [];
+    storyProgress.innerHTML = slides
+      .map((_, i) => {
+        const cls = i < currentSlideIdx ? "seg done" : i === currentSlideIdx ? "seg active" : "seg";
+        return `<button type="button" class="${cls}" data-idx="${i}" aria-label="Go to slide ${i + 1}"></button>`;
+      })
+      .join("");
+    storyProgress.querySelectorAll(".seg").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = Number(btn.dataset.idx);
+        if (target === currentSlideIdx) return;
+        const dir = target > currentSlideIdx ? "forward" : "backward";
+        currentSlideIdx = target;
+        renderSlide(dir, true);
+      });
+    });
+  }
+
+  function buildScoreLineSvg(series, accentColor = "#FFD166", gradId = "scoreGrad") {
+    const valid = (series || []).map((p, i) => ({ ...p, i })).filter((p) => p.score != null);
+    if (valid.length < 2) return "";
+    const W = 420;
+    const H = 128;
+    const padL = 24;
+    const padR = 14;
+    const padT = 18;
+    const padB = 24;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    const scores = valid.map((p) => p.score);
+    const minS = Math.max(0, Math.min(...scores) - 8);
+    const maxS = Math.min(100, Math.max(...scores) + 6);
+    const span = Math.max(10, maxS - minS);
+
+    const pts = valid.map((p) => {
+      const x = padL + (p.i / Math.max(series.length - 1, 1)) * plotW;
+      const y = padT + (1 - (p.score - minS) / span) * plotH;
+      return { ...p, x, y };
+    });
+
+    const peak = pts.reduce((a, b) => (b.score > a.score ? b : a), pts[0]);
+    const poly = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    const area = `M ${pts[0].x.toFixed(1)},${(H - padB).toFixed(1)} ` +
+      pts.map((p) => `L ${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ") +
+      ` L ${pts[pts.length - 1].x.toFixed(1)},${(H - padB).toFixed(1)} Z`;
+
+    const labels = (series || [])
+      .map((p, i) => {
+        const x = padL + (i / Math.max(series.length - 1, 1)) * plotW;
+        return `<text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="rgba(255,255,255,0.82)" font-size="10" font-weight="700">${escapeHtml(p.month[0])}</text>`;
+      })
+      .join("");
+
+    const dots = pts
+      .map((p) => {
+        const isPeak = p === peak;
+        return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isPeak ? 5 : 3}" fill="${isPeak ? accentColor : "#FFFFFF"}">
+          <title>${escapeHtml(p.month)}: ${escapeHtml(p.score)}/100</title>
+        </circle>`;
+      })
+      .join("");
+
+    return `
+      <svg class="line-chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Monthly score trend">
+        <defs>
+          <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${accentColor}" stop-opacity="0.45"/>
+            <stop offset="100%" stop-color="${accentColor}" stop-opacity="0.02"/>
+          </linearGradient>
+        </defs>
+        <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="rgba(255,255,255,0.16)" stroke-dasharray="3,4"/>
+        <line x1="${padL}" y1="${padT + plotH / 2}" x2="${W - padR}" y2="${padT + plotH / 2}" stroke="rgba(255,255,255,0.16)" stroke-dasharray="3,4"/>
+        <text x="2" y="${padT + 4}" fill="rgba(255,255,255,0.72)" font-size="9" font-weight="700">${Math.round(maxS)}</text>
+        <text x="2" y="${H - padB}" fill="rgba(255,255,255,0.72)" font-size="9" font-weight="700">${Math.round(minS)}</text>
+        <path d="${area}" fill="url(#${gradId})"/>
+        <polyline points="${poly}" fill="none" stroke="${accentColor}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        ${dots}
+        <text x="${Math.min(W - 44, Math.max(36, peak.x)).toFixed(1)}" y="${Math.max(12, peak.y - 8).toFixed(1)}" text-anchor="middle" fill="${accentColor}" font-size="10" font-weight="800">${peak.month} ${peak.score}</text>
+        ${labels}
+      </svg>`;
+  }
+
+  function renderSlideHtml(slide) {
+    switch (slide.id) {
+      case "intro":
+        return `
+          <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
+          <h1 class="slide-title">${escapeHtml(slide.athlete_name)},<br>${escapeHtml(slide.title)}</h1>
+          <div class="big-metric">${escapeHtml(slide.total_activities)} <span style="font-size:0.42em;font-weight:700">activities</span></div>
+          <div class="glass-grid">
+            <div class="glass-tile">
+              <div class="tile-val">${escapeHtml(slide.total_hours)} hrs</div>
+              <div class="tile-label">Active Time</div>
+            </div>
+            <div class="glass-tile">
+              <div class="tile-val">${Number(slide.total_km).toLocaleString()} km</div>
+              <div class="tile-label">${Number(slide.total_miles).toLocaleString()} miles</div>
+            </div>
+          </div>
+          <div class="callout-banner">🗺️ ${escapeHtml(slide.comparison)}</div>
+        `;
+
+      case "sport_dna": {
+        const arch = slide.archetype || {};
+        const rows = (slide.breakdown || [])
+          .slice(0, 5)
+          .map(
+            (s) => `
+            <div class="sport-row">
+              <div class="sport-row-head">
+                <span>${escapeHtml(s.emoji)} ${escapeHtml(s.label)}</span>
+                <span>${escapeHtml(s.count)} (${escapeHtml(s.pct)}%)</span>
+              </div>
+              <div class="bar-bg"><div class="bar-fill" style="width:${Math.max(6, s.pct)}%"></div></div>
+            </div>`
+          )
+          .join("");
+        return `
+          <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
+          <h1 class="slide-title">${escapeHtml(arch.emoji)} ${escapeHtml(arch.title)}</h1>
+          <p class="slide-sub">${escapeHtml(arch.tagline)}</p>
+          <div class="sport-list">${rows}</div>
+        `;
+      }
+
+      case "prs": {
+        const tiles = (slide.items || [])
+          .map(
+            (it) => `
+            <div class="glass-tile">
+              <div class="tile-label">${escapeHtml(it.emoji)} ${escapeHtml(it.label)}</div>
+              <div class="tile-val">${escapeHtml(it.value)}</div>
+              <div class="tile-sub">${escapeHtml(it.sub)}</div>
+            </div>`
+          )
+          .join("");
+        return `
+          <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
+          <h1 class="slide-title">${escapeHtml(slide.title)}</h1>
+          <div class="callout-banner">⛰️ Total climb: ${Number(slide.total_elevation_m).toLocaleString()} m — ${escapeHtml(slide.elevation_comparison)}</div>
+          <div class="glass-grid">${tiles}</div>
+        `;
+      }
+
+      case "rhythm": {
+        const months = slide.months || [];
+        const maxHrs = Math.max(1, ...months.map((m) => m.hours));
+        const bars = months
+          .map((m) => {
+            const hPct = Math.max(8, Math.round((m.hours / maxHrs) * 100));
+            const peakCls = m.month === slide.peak_month ? "m-bar peak" : "m-bar";
+            return `
+              <div class="m-col" title="${escapeHtml(m.month)}: ${escapeHtml(m.hours)} hrs (${escapeHtml(m.count)} sessions)">
+                <div class="${peakCls}" style="height:${hPct}%"></div>
+                <span class="m-lbl">${escapeHtml(m.month[0])}</span>
+              </div>`;
+          })
+          .join("");
+        return `
+          <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
+          <h1 class="slide-title">${escapeHtml(slide.title)}</h1>
+          <p class="slide-sub">Peak month: <strong>${escapeHtml(slide.peak_month)}</strong> (${escapeHtml(slide.peak_month_hours)} hrs) • Favorite day: <strong>${escapeHtml(slide.favorite_day)}</strong></p>
+          <div class="month-chart" aria-label="Monthly training hours">${bars}</div>
+          <div class="glass-grid">
+            <div class="glass-tile">
+              <div class="tile-val">${escapeHtml(slide.peak_month)}</div>
+              <div class="tile-label">Biggest Month</div>
+            </div>
+            <div class="glass-tile">
+              <div class="tile-val">${escapeHtml(slide.favorite_day)}</div>
+              <div class="tile-label">Go-To Training Day</div>
+            </div>
+          </div>
+        `;
+      }
+
+      case "streaks":
+        return `
+          <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
+          <h1 class="slide-title">${escapeHtml(slide.title)}</h1>
+          <div class="big-metric">${escapeHtml(slide.longest_streak)} <span style="font-size:0.42em;font-weight:700">day streak</span></div>
+          <p class="slide-sub">Longest unbroken run: <strong>${escapeHtml(slide.streak_window)}</strong></p>
+          <div class="glass-grid">
+            <div class="glass-tile">
+              <div class="tile-val">${escapeHtml(slide.pct_of_year)}%</div>
+              <div class="tile-label">Of the Year Active</div>
+            </div>
+            <div class="glass-tile">
+              <div class="tile-val">${escapeHtml(slide.best_week_sessions)}</div>
+              <div class="tile-label">Best Week Sessions</div>
+            </div>
+          </div>
+        `;
+
+      case "steps":
+        return `
+          <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
+          <h1 class="slide-title">${escapeHtml(slide.title)}</h1>
+          <div class="big-metric">${(slide.total_steps / 1e6).toFixed(2)}M <span style="font-size:0.4em;font-weight:700">steps</span></div>
+          <div class="glass-grid">
+            <div class="glass-tile">
+              <div class="tile-val">${Number(slide.avg_steps).toLocaleString()}</div>
+              <div class="tile-label">Daily Average</div>
+            </div>
+            <div class="glass-tile">
+              <div class="tile-val">${Number(slide.best_day_steps).toLocaleString()}</div>
+              <div class="tile-label">Best Day (${escapeHtml(slide.best_day_date)})</div>
+            </div>
+          </div>
+          <div class="callout-banner">🌍 ${escapeHtml(slide.fun_fact)}</div>
+        `;
+
+      case "sport_highlights": {
+        const sports = slide.sports || [];
+        const safeIdx = Math.min(selectedSportHighlightIdx, Math.max(0, sports.length - 1));
+        const active = sports[safeIdx] || sports[0];
+        const tabs = sports
+          .map(
+            (s, i) => `
+            <button type="button" class="sport-tab${i === safeIdx ? " active" : ""}" data-sport-idx="${i}">
+              ${escapeHtml(s.emoji)} ${escapeHtml(s.label)} (${escapeHtml(s.count)})
+            </button>`
+          )
+          .join("");
+        const tiles = (active?.highlights || [])
+          .map(
+            (h) => `
+            <div class="glass-tile">
+              <div class="tile-label">${escapeHtml(h.label)}</div>
+              <div class="tile-val">${escapeHtml(h.value)}</div>
+              <div class="tile-sub">${escapeHtml(h.sub)}</div>
+            </div>`
+          )
+          .join("");
+        return `
+          <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
+          <h1 class="slide-title">${escapeHtml(slide.title)}</h1>
+          <div class="sport-tabs" role="tablist" aria-label="Popular sports">${tabs}</div>
+          <div class="glass-grid">${tiles}</div>
+        `;
+      }
+
+      case "locations": {
+        const home = slide.home_turf || {};
+        const farthest = slide.farthest_spot;
+        const away = slide.away_spots || [];
+        const awayHtml = away.length
+          ? `<div class="away-list">
+              ${away
+                .map((s) => {
+                  const distBadge =
+                    s.distance_from_home_km != null && s.distance_from_home_km > 0
+                      ? `<span class="away-dist">✈️ ${Number(s.distance_from_home_km).toLocaleString()} km away</span>`
+                      : `<span class="away-dist">${escapeHtml(s.count)}×</span>`;
+                  return `
+                    <div class="away-item">
+                      <div class="away-left">
+                        <span class="away-emoji">${escapeHtml(s.emoji)}</span>
+                        <div>
+                          <strong>${escapeHtml(s.name)}</strong>
+                          <small>${escapeHtml(s.count)} session${s.count === 1 ? "" : "s"} • ${escapeHtml(s.highlight_activity)}</small>
+                        </div>
+                      </div>
+                      ${distBadge}
+                    </div>`;
+                })
+                .join("")}
+            </div>`
+          : `<div class="callout-banner">🏡 Every GPS workout was logged right on your home turf!</div>`;
+
+        const farthestBanner = farthest && farthest.distance_from_home_km
+          ? `<div class="callout-banner">🌍 Farthest from home: <strong>${escapeHtml(farthest.name)}</strong> (${Number(farthest.distance_from_home_km).toLocaleString()} km away)</div>`
+          : "";
+
+        return `
+          <div class="slide-kicker">${escapeHtml(slide.kicker)} • ${escapeHtml(slide.places_explored)} PLACE${slide.places_explored === 1 ? "" : "S"}</div>
+          <h1 class="slide-title">${escapeHtml(slide.title)}</h1>
+          <div class="home-turf-card">
+            <div class="home-turf-top">
+              <span>📍 HOME TURF (NORMAL AREA)</span>
+              <span>${escapeHtml(home.pct)}% OF GPS WORKOUTS</span>
+            </div>
+            <div class="home-turf-name">${escapeHtml(home.name)}</div>
+            <div style="font-size:0.84rem;opacity:0.92">${escapeHtml(home.count)} sessions • ${Number(home.km).toLocaleString()} km logged</div>
+          </div>
+          ${farthestBanner}
+          ${away.length ? `<div style="font-size:0.74rem;font-weight:800;letter-spacing:0.08em;opacity:0.88">✈️ VACATION &amp; AWAY ADVENTURES</div>` : ""}
+          ${awayHtml}
+        `;
+      }
+
+      case "heatmaps": {
+        const daily = slide.daily || { cells: [] };
+        const wd = slide.weekday || { slots: [], rows: [] };
+        const calCells = (daily.cells || [])
+          .map((c) => {
+            const cls = c.level > 0 ? `cal-cell l${c.level}` : "cal-cell";
+            return `<div class="${cls}" title="${escapeHtml(c.date)}: ${escapeHtml(c.mins)} min"></div>`;
+          })
+          .join("");
+
+        const wdHeaders = `<span class="wd-col-hdr"></span>` +
+          (wd.slots || []).map((s) => `<span class="wd-col-hdr">${escapeHtml(s.slice(0, 4))}</span>`).join("") +
+          `<span class="wd-col-hdr">Hrs</span>`;
+
+        const wdRows = (wd.rows || [])
+          .map((r) => {
+            const cells = (r.cells || [])
+              .map((c) => {
+                const cls = c.level > 0 ? `wd-cell l${c.level}` : "wd-cell";
+                return `<div class="${cls}" title="${escapeHtml(r.full_day)} ${escapeHtml(c.slot)}: ${escapeHtml(c.mins)} min (${escapeHtml(c.count)} sessions)">${c.count || "·"}</div>`;
+              })
+              .join("");
+            return `<span>${escapeHtml(r.day)}</span>${cells}<span class="wd-hrs">${escapeHtml(r.total_hours)}h</span>`;
+          })
+          .join("");
+
+        return `
+          <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
+          <h1 class="slide-title">${escapeHtml(slide.title)}</h1>
+          <div class="hm-card">
+            <div class="hm-head">
+              <span>📅 Workout Time per Day</span>
+              <span class="hm-sub">Peak: ${escapeHtml(daily.best_day_mins)}m (${escapeHtml(daily.best_day_date)}) • Avg active: ${escapeHtml(daily.avg_active_mins)}m</span>
+            </div>
+            <div class="cal-heatmap" aria-label="Daily workout minutes calendar heatmap">${calCells}</div>
+            <div class="hm-legend">
+              <span>Less</span>
+              <i class="cal-cell"></i><i class="cal-cell l1"></i><i class="cal-cell l2"></i><i class="cal-cell l3"></i><i class="cal-cell l4"></i>
+              <span>More</span>
+            </div>
+          </div>
+          <div class="hm-card">
+            <div class="hm-head">
+              <span>🗓️ Day of Week × Time of Day</span>
+              <span class="hm-sub">Sweet spot: ${escapeHtml(wd.sweet_spot)}</span>
+            </div>
+            <div class="wd-matrix" aria-label="Day of week workout heatmap">${wdHeaders}${wdRows}</div>
+          </div>
+        `;
+      }
+
+      case "recovery": {
+        const tiles = [];
+        if (slide.avg_resting_hr != null) {
+          tiles.push(`<div class="glass-tile"><div class="tile-val">${escapeHtml(slide.avg_resting_hr)} bpm</div><div class="tile-label">❤️ Avg Resting HR</div></div>`);
+        }
+        if (slide.peak_hr != null) {
+          tiles.push(`<div class="glass-tile"><div class="tile-val">${escapeHtml(slide.peak_hr)} bpm</div><div class="tile-label">🔥 Peak Heart Rate</div><div class="tile-sub">${escapeHtml(slide.peak_hr_activity || "")}</div></div>`);
+        }
+        if (slide.avg_sleep_hours != null || slide.avg_sleep_score != null) {
+          const val = slide.avg_sleep_score != null ? `${slide.avg_sleep_score}/100` : `${slide.avg_sleep_hours} hrs`;
+          const sub = slide.avg_sleep_hours != null && slide.avg_sleep_score != null ? `${slide.avg_sleep_hours} hrs/night avg` : "";
+          tiles.push(`<div class="glass-tile"><div class="tile-val">${escapeHtml(val)}</div><div class="tile-label">😴 Avg Sleep Score</div><div class="tile-sub">${escapeHtml(sub)}</div></div>`);
+        }
+        if (slide.avg_body_battery_high != null) {
+          tiles.push(`<div class="glass-tile"><div class="tile-val">${escapeHtml(slide.avg_body_battery_high)} → ${escapeHtml(slide.avg_body_battery_low ?? "—")}</div><div class="tile-label">🔋 Body Battery</div></div>`);
+        }
+        const sleepSvg = buildScoreLineSvg(slide.sleep_score_series, "#FFD166", "sleepGrad");
+        const sleepGraphBlock = sleepSvg
+          ? `<div class="chart-card">
+               <div class="chart-card-head">
+                 <span>😴 Sleep Score Trend</span>
+                 <span>${slide.best_sleep_point ? `Best: ${escapeHtml(slide.best_sleep_point.month)} (${escapeHtml(slide.best_sleep_point.score)})` : ""}</span>
+               </div>
+               ${sleepSvg}
+             </div>`
+          : "";
+        return `
+          <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
+          <h1 class="slide-title">${escapeHtml(slide.title)}</h1>
+          ${sleepGraphBlock}
+          <div class="glass-grid">${tiles.join("")}</div>
+        `;
+      }
+
+      case "readiness": {
+        const dist = slide.distribution || { prime: 0, high: 0, moderate: 0, low: 0 };
+        const total = Math.max(1, dist.prime + dist.high + dist.moderate + dist.low);
+        const pPct = (dist.prime / total) * 100;
+        const hPct = (dist.high / total) * 100;
+        const mPct = (dist.moderate / total) * 100;
+        const lPct = (dist.low / total) * 100;
+        const readySvg = buildScoreLineSvg(slide.monthly_series, "#38F9D7", "readyGrad");
+        return `
+          <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
+          <h1 class="slide-title">${escapeHtml(slide.title)}</h1>
+          <div class="chart-card">
+            <div class="chart-card-head">
+              <span>⚡ Readiness Breakdown (${escapeHtml(slide.days_tracked)} days)</span>
+            </div>
+            <div class="readiness-stack" aria-label="Training readiness level distribution">
+              <div class="r-seg-prime" style="width:${pPct}%" title="Prime: ${dist.prime}d"></div>
+              <div class="r-seg-high" style="width:${hPct}%" title="High: ${dist.high}d"></div>
+              <div class="r-seg-mod" style="width:${mPct}%" title="Moderate: ${dist.moderate}d"></div>
+              <div class="r-seg-low" style="width:${lPct}%" title="Low: ${dist.low}d"></div>
+            </div>
+            <div class="readiness-legend">
+              <span>💎 Prime<br>${dist.prime}d</span>
+              <span>🟢 High<br>${dist.high}d</span>
+              <span>🟡 Mod<br>${dist.moderate}d</span>
+              <span>🔴 Low<br>${dist.low}d</span>
+            </div>
+          </div>
+          ${readySvg ? `<div class="chart-card"><div class="chart-card-head"><span>📈 Monthly Readiness Score</span></div>${readySvg}</div>` : ""}
+          <div class="glass-grid">
+            <div class="glass-tile">
+              <div class="tile-val">${slide.avg_workout_day ?? "—"}</div>
+              <div class="tile-label">Avg on Workout Days</div>
+            </div>
+            <div class="glass-tile">
+              <div class="tile-val">${slide.avg_rest_day ?? "—"}</div>
+              <div class="tile-label">Avg on Rest Days</div>
+            </div>
+          </div>
+          <div class="callout-banner">🧠 ${escapeHtml(slide.insight)}</div>
+        `;
+      }
+
+      case "quirky_awards": {
+        const items = (slide.awards || [])
+          .map(
+            (a) => `
+            <div class="award-card">
+              <div class="award-emoji">${escapeHtml(a.emoji)}</div>
+              <div>
+                <strong>${escapeHtml(a.badge)} — ${escapeHtml(a.stat)}</strong>
+                <span>${escapeHtml(a.detail)}</span>
+              </div>
+            </div>`
+          )
+          .join("");
+        return `
+          <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
+          <h1 class="slide-title">${escapeHtml(slide.title)}</h1>
+          <div class="award-list">${items}</div>
+        `;
+      }
+
+      case "yoy": {
+        const tiles = (slide.metrics || [])
+          .map((m) => {
+            const d = m.delta_pct;
+            const sign = d != null && d > 0 ? "+" : "";
+            const upCls = d != null && d >= 0 ? "delta-pill up" : "delta-pill";
+            const badge = d != null ? `<span class="${upCls}">${sign}${d}% vs ${escapeHtml(slide.prev_year)}</span>` : "";
+            return `
+              <div class="glass-tile">
+                <div class="tile-label">${escapeHtml(m.label)}</div>
+                <div class="tile-val">${Number(m.curr).toLocaleString()} ${escapeHtml(m.unit)}</div>
+                ${badge}
+              </div>`;
+          })
+          .join("");
+        return `
+          <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
+          <h1 class="slide-title">${escapeHtml(slide.title)}</h1>
+          <p class="slide-sub">Comparing ${escapeHtml(slide.curr_year)} against ${escapeHtml(slide.prev_year)}.</p>
+          <div class="glass-grid">${tiles}</div>
+        `;
+      }
+
+      case "finale": {
+        const arch = slide.archetype || {};
+        const stats = (slide.headline_stats || [])
+          .map((s) => `<div><strong>${escapeHtml(s.value)}</strong><span>${escapeHtml(s.label)}</span></div>`)
+          .join("");
+        return `
+          <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
+          <div class="finale-poster">
+            <div style="font-size:0.78rem;font-weight:800;letter-spacing:0.1em;opacity:0.86">${escapeHtml(slide.athlete_name)}</div>
+            <h1 class="slide-title" style="margin-top:4px">${escapeHtml(arch.emoji)} ${escapeHtml(arch.title)}</h1>
+            <div class="finale-stats">${stats}</div>
+          </div>
+          <div class="share-cta-row">
+            <button type="button" id="copy-link-btn" class="share-btn solid">🔗 Copy Share Link</button>
+            <button type="button" id="download-png-btn" class="share-btn outline">🖼️ Download PNG</button>
+          </div>
+        `;
+      }
+
+      default:
+        return `<h1 class="slide-title">${escapeHtml(slide.title || "Garmin Wrapped")}</h1>`;
+    }
+  }
+
+  function renderSlide(direction, animate) {
+    const slides = currentReport.slides || [];
+    const slide = slides[currentSlideIdx];
+    if (!slide) return;
+
+    const doUpdate = () => {
+      storyFrame.dataset.theme = slide.id;
+      slideStage.innerHTML = renderSlideHtml(slide);
+      renderProgressSegments();
+      slideCounter.textContent = `${currentSlideIdx + 1} / ${slides.length}`;
+      prevBtn.disabled = currentSlideIdx === 0;
+      nextBtn.textContent = currentSlideIdx === slides.length - 1 ? "Replay ↺" : "Next →";
+
+      const copyBtn = document.getElementById("copy-link-btn");
+      if (copyBtn) copyBtn.addEventListener("click", handleShareLink);
+      const pngBtn = document.getElementById("download-png-btn");
+      if (pngBtn) {
+        pngBtn.addEventListener("click", () => {
+          window.downloadWrappedCard(currentReport);
+          showToast("Downloaded 1080×1920 PNG card!");
+        });
+      }
+      slideStage.querySelectorAll(".sport-tab").forEach((tab) => {
+        tab.addEventListener("click", () => {
+          selectedSportHighlightIdx = Number(tab.dataset.sportIdx);
+          renderSlide("forward", false);
+        });
+      });
+    };
+
+    if (animate) {
+      navigateTransition(doUpdate, direction);
+    } else {
+      doUpdate();
+    }
+  }
+
+  async function handleShareLink() {
+    if (!currentReport || !currentReport.share_id) return;
+    const shareUrl = `${window.location.origin}/w/${currentReport.share_id}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: `${currentReport.athlete_name}'s Garmin Wrapped ${currentReport.year}`,
+          text: `Check out my Garmin Wrapped ${currentReport.year}!`,
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        // User cancelled or unsupported — fall through to clipboard
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      showToast("Shareable link copied to clipboard!");
+    } catch {
+      showToast(`Share URL: ${shareUrl}`);
+    }
+  }
+
+  prevBtn.addEventListener("click", () => {
+    if (!currentReport || currentSlideIdx <= 0) return;
+    currentSlideIdx -= 1;
+    renderSlide("backward", true);
+  });
+
+  nextBtn.addEventListener("click", () => {
+    if (!currentReport) return;
+    const slides = currentReport.slides || [];
+    if (currentSlideIdx >= slides.length - 1) {
+      currentSlideIdx = 0;
+      renderSlide("backward", true);
+    } else {
+      currentSlideIdx += 1;
+      renderSlide("forward", true);
+    }
+  });
+
+  hudShareBtn.addEventListener("click", handleShareLink);
+  hudHomeBtn.addEventListener("click", () => {
+    window.history.pushState({}, "", "/");
+    wrappedView.hidden = true;
+    landingView.hidden = false;
+    resetToAuth();
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (wrappedView.hidden) return;
+    if (e.key === "ArrowRight" || e.key === " ") {
+      e.preventDefault();
+      nextBtn.click();
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      prevBtn.click();
+    }
+  });
+
+  // Boot: detect /w/{share_id} URL on initial load
+  const match = window.location.pathname.match(/^\/w\/([^/]+)$/);
+  if (match && match[1]) {
+    loadWrapped(decodeURIComponent(match[1]), false);
+  }
+})();
