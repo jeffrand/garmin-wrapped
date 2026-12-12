@@ -756,6 +756,8 @@ button, .btn, .nav-btn, .hud-btn, .sport-tab, .share-btn {
 .story-frame[data-theme="prs"] { background: linear-gradient(160deg, #ff5e3a 0%, #ff8c42 52%, #ffb703 100%); }
 .story-frame[data-theme="sport_highlights"] { background: linear-gradient(160deg, #0077b6 0%, #00b4d8 48%, #00c896 100%); }
 .story-frame[data-theme="locations"] { background: linear-gradient(160deg, #0077b6 0%, #00a896 52%, #02c39a 100%); }
+.story-frame[data-theme="second_home"] { background: linear-gradient(160deg, #0284c7 0%, #0d9488 52%, #f59e0b 100%); }
+.story-frame[data-theme="away_moments"] { background: linear-gradient(160deg, #1d4ed8 0%, #0284c7 52%, #f97316 100%); }
 .story-frame[data-theme="rhythm"] { background: linear-gradient(160deg, #0077b6 0%, #00b4d8 52%, #90e0ef 100%); }
 .story-frame[data-theme="heatmaps"] { background: linear-gradient(160deg, #005f73 0%, #0a9396 52%, #00b4d8 100%); }
 .story-frame[data-theme="streaks"] { background: linear-gradient(160deg, #00a878 0%, #00c896 52%, #00b4d8 100%); }
@@ -1310,6 +1312,31 @@ button, .btn, .nav-btn, .hud-btn, .sport-tab, .share-btn {
   border-radius: 999px;
   font-size: 0.72rem;
   font-weight: 800;
+}
+
+.passport-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.passport-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.17);
+  border: 1px dashed rgba(255, 255, 255, 0.45);
+  border-radius: 12px;
+  padding: 7px 11px;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+.passport-stamp.home {
+  background: rgba(255, 255, 255, 0.28);
+  border-style: solid;
+}
+.passport-stamp small {
+  opacity: 0.86;
+  font-weight: 700;
 }
 
 /* Finale Share Card */

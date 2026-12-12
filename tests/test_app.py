@@ -37,7 +37,7 @@ def test_ephemeral_vault_ttl_expiration():
     assert vault.pop("expiring") is None
 
 
-def test_demo_wrapped_has_all_17_adaptive_slides():
+def test_demo_wrapped_has_all_19_adaptive_slides():
     report = build_demo_wrapped()
     slide_ids = [s["id"] for s in report["slides"]]
     assert slide_ids == [
@@ -46,6 +46,8 @@ def test_demo_wrapped_has_all_17_adaptive_slides():
         "prs",
         "sport_highlights",
         "locations",
+        "second_home",
+        "away_moments",
         "rhythm",
         "heatmaps",
         "streaks",
@@ -59,7 +61,7 @@ def test_demo_wrapped_has_all_17_adaptive_slides():
         "yoy",
         "finale",
     ]
-    assert report["slide_count"] == 17
+    assert report["slide_count"] == 19
 
     by_id = {s["id"]: s for s in report["slides"]}
     # 1. Sleep score graph series
@@ -77,12 +79,24 @@ def test_demo_wrapped_has_all_17_adaptive_slides():
     assert "running" in sport_keys
     assert "biking" in sport_keys
     assert all(s["count"] >= 3 for s in by_id["sport_highlights"]["sports"])
-    # 5. Location highlights (Home Turf + Vacation/Away spots, zero raw coordinates persisted)
+    # 5. Location highlights + Second Base (Summer Base in CA) + Biggest Away Moments
     loc = by_id["locations"]
     assert loc["home_turf"]["name"] == "Boulder, CO"
     assert loc["places_explored"] >= 2
     assert len(loc["away_spots"]) >= 1
     assert "startLatitude" not in str(loc)
+
+    sh = by_id["second_home"]
+    assert sh["second_base"] is not None
+    assert sh["second_base"]["name"] == "CA"
+    assert sh["second_base"]["season_title"] == "Your Summer Base"
+    assert sh["region_count"] >= 4
+
+    am = by_id["away_moments"]
+    assert am["away_sessions"] >= 5
+    assert am["total_away_km"] > 0
+    assert len(am["items"]) == 4
+
     # 6. Time-in-Zones slides (HR, Running Pace, Power)
     assert len(by_id["hr_zones"]["zones"]) == 5
     assert len(by_id["pace_zones"]["zones"]) == 5
@@ -245,7 +259,7 @@ def test_demo_endpoint_and_shareable_url(tmp_path: Path):
         payload = wrapped.json()
         assert payload["is_demo"] is True
         assert payload["share_id"] == wrapped_id
-        assert len(payload["slides"]) == 17
+        assert len(payload["slides"]) == 19
 
         # Shareable page serves HTML shell
         page = client.get(f"/w/{wrapped_id}")

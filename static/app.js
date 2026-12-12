@@ -42,6 +42,8 @@
     prs: "#ff5e3a",
     sport_highlights: "#0077b6",
     locations: "#0077b6",
+    second_home: "#0284c7",
+    away_moments: "#1d4ed8",
     rhythm: "#0077b6",
     heatmaps: "#005f73",
     streaks: "#00a878",
@@ -732,6 +734,60 @@
           ${farthestBanner}
           ${away.length ? `<div style="font-size:0.74rem;font-weight:800;letter-spacing:0.08em;opacity:0.88">✈️ VACATION &amp; AWAY ADVENTURES</div>` : ""}
           ${awayHtml}
+        `;
+      }
+
+      case "second_home": {
+        const sb = slide.second_base;
+        const passport = (slide.passport || [])
+          .map(
+            (p) => `
+            <span class="passport-stamp${p.is_home ? " home" : ""}">
+              ${p.is_home ? "🏡" : "✈️"} ${escapeHtml(p.region)} <small>${escapeHtml(p.count)}×</small>
+            </span>`
+          )
+          .join("");
+
+        const sbCard = sb
+          ? `
+          <div class="home-turf-card">
+            <div class="home-turf-top">
+              <span>🏖️ #1 AWAY HUB${sb.month_window ? ` • ${escapeHtml(sb.month_window.toUpperCase())}` : ""}</span>
+              <span>${sb.distance_from_home_km ? `${escapeHtml(fmtDistance(sb.distance_from_home_km, 0))} AWAY` : "SECOND BASE"}</span>
+            </div>
+            <div class="home-turf-name">${escapeHtml(sb.name)}</div>
+            <div style="font-size:0.86rem;opacity:0.94">
+              <strong>${escapeHtml(sb.count)} workouts</strong> • ${escapeHtml(sb.hours)} hrs • ${escapeHtml(fmtDistance(sb.km, 1))}
+            </div>
+            <div style="font-size:0.78rem;opacity:0.86;margin-top:4px">Go-to sport there: ${escapeHtml(sb.top_sport)}</div>
+          </div>`
+          : `<div class="callout-banner">🗺️ You spread your away workouts across ${escapeHtml(slide.region_count)} different regions!</div>`;
+
+        return `
+          <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
+          <h1 class="slide-title">${escapeHtml(slide.title)}</h1>
+          ${sbCard}
+          <div style="font-size:0.74rem;font-weight:800;letter-spacing:0.08em;opacity:0.88">🛂 WORKOUT PASSPORT (${escapeHtml(slide.region_count)} REGION${slide.region_count === 1 ? "" : "S"})</div>
+          <div class="passport-grid">${passport}</div>
+        `;
+      }
+
+      case "away_moments": {
+        const tiles = (slide.items || [])
+          .map(
+            (it) => `
+            <div class="glass-tile">
+              <div class="tile-label">${escapeHtml(it.emoji)} ${escapeHtml(it.label)}</div>
+              <div class="tile-val">${escapeHtml(convertUnitText(it.value))}</div>
+              <div class="tile-sub">${escapeHtml(it.sub)}</div>
+            </div>`
+          )
+          .join("");
+        return `
+          <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
+          <h1 class="slide-title">${escapeHtml(slide.title)}</h1>
+          <div class="callout-banner">🧳 Logged ${escapeHtml(slide.away_sessions)} away workouts totaling ${escapeHtml(fmtDistance(slide.total_away_km, 1))} outside your home turf.</div>
+          <div class="glass-grid">${tiles}</div>
         `;
       }
 

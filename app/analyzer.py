@@ -586,15 +586,37 @@ def _format_location_with_region(
     return base_name, None
 
 
-def _build_locations_slide(
+def _season_label_from_months(months: list[int]) -> tuple[str, str]:
+    """Return (season_title, month_window_str) for a list of 1-based month ints."""
+    if not months:
+        return "Second Base", ""
+    unique_m = sorted(set(months))
+    if len(unique_m) == 1:
+        window = MONTH_NAMES[unique_m[0] - 1]
+    else:
+        window = f"{MONTH_NAMES[unique_m[0] - 1]} – {MONTH_NAMES[unique_m[-1] - 1]}"
+    if all(m in (6, 7, 8) for m in unique_m):
+        return "Your Summer Base", window
+    if all(m in (12, 1, 2) for m in unique_m):
+        return "Your Winter Escape", window
+    if all(m in (3, 4, 5) for m in unique_m):
+        return "Your Spring Base", window
+    if all(m in (9, 10, 11) for m in unique_m):
+        return "Your Fall Getaway", window
+    return "Your Home Away From Home", window
+
+
+def _build_travel_slides(
     activities: list[dict[str, Any]],
     reverse_geocode_fn: Any | None = None,
-) -> dict[str, Any] | None:
-    """Identify Home Turf (normal training area) and Vacation / Away spots without storing raw coordinates."""
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, dict[str, Any] | None]:
+    """Build (locations, second_home, away_moments) slides without storing raw GPS coordinates."""
     loc_counts: Counter[str] = Counter()
     loc_km: defaultdict[str, float] = defaultdict(float)
+    loc_hours: defaultdict[str, float] = defaultdict(float)
     loc_coords: defaultdict[str, list[tuple[float, float]]] = defaultdict(list)
     loc_best_act: dict[str, dict[str, Any]] = {}
+    loc_acts: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
     gps_total = 0
 
     for act in activities:
@@ -609,8 +631,9 @@ def _build_locations_slide(
         loc_name = raw_loc if raw_loc else f"Area ({lat:.1f}°, {lon:.1f}°)"
         gps_total += 1
         loc_counts[loc_name] += 1
-        dist_km = float(act.get("distance") or 0.0) / 1000.0
-        loc_km[loc_name] += dist_km
+        loc_km[loc_name] += float(act.get("distance") or 0.0) / 1000.0
+        loc_hours[loc_name] += float(act.get("duration") or 0.0) / 3600.0
+        loc_acts[loc_name].append(act)
         if has_coords:
             loc_coords[loc_name].append((float(lat), float(lon)))
 
@@ -619,7 +642,7 @@ def _build_locations_slide(
             loc_best_act[loc_name] = act
 
     if gps_total == 0 or not loc_counts:
-        return None
+        return None, None, None
 
     home_raw, home_count = loc_counts.most_common(1)[0]
     home_pct = int(round((home_count / gps_total) * 100))
@@ -630,10 +653,14 @@ def _build_locations_slide(
         pts = loc_coords[home_raw]
         home_centroid = (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
 
+    # Cache (display, region) per unique location cluster (limit geocoding to top 10 clusters for speed)
+    resolved_loc: dict[str, tuple[str, str | None]] = {}
     home_display, home_region = _format_location_with_region(home_raw, home_centroid, reverse_geocode_fn)
+    resolved_loc[home_raw] = (home_display, home_region)
 
     away_spots = []
     farthest_spot = None
+    top_names = [n for n, _ in loc_counts.most_common(10)]
     for name, count in loc_counts.most_common():
         if name == home_raw:
             continue
@@ -645,43 +672,50 @@ def _build_locations_slide(
             if home_centroid:
                 dist_from_home_km = int(round(_haversine_km(home_centroid[0], home_centroid[1], centroid[0], centroid[1])))
 
+        geo_fn = reverse_geocode_fn if name in top_names else None
+        display, region = _format_location_with_region(name, centroid, geo_fn)
+        resolved_loc[name] = (display, region)
+
         best = loc_best_act[name]
         atype = (best.get("activityType") or {}).get("typeKey") or best.get("typeKey") or "other"
         _, emoji, _ = _sport_meta(atype)
         spot = {
-            "name": name,
-            "region": None,
+            "raw_name": name,
+            "name": display,
+            "region": region,
             "count": count,
             "km": round(loc_km[name], 1),
+            "hours": round(loc_hours[name], 1),
             "distance_from_home_km": dist_from_home_km,
             "highlight_activity": best.get("activityName") or _sport_meta(atype)[0],
             "emoji": emoji,
-            "_centroid": centroid,
         }
         away_spots.append(spot)
         if dist_from_home_km is not None:
             if farthest_spot is None or dist_from_home_km > (farthest_spot["distance_from_home_km"] or 0):
                 farthest_spot = spot
 
-    # Sort away spots by distance from home (when known) or session count so vacation spots shine
-    away_spots.sort(key=lambda s: (s["distance_from_home_km"] or 0, s["count"]), reverse=True)
+    # Ensure farthest_spot is geocoded even if it wasn't in top 10 by frequency
+    if farthest_spot is not None and farthest_spot["region"] is None and reverse_geocode_fn is not None:
+        raw_f = farthest_spot["raw_name"]
+        if loc_coords[raw_f]:
+            pts = loc_coords[raw_f]
+            c = (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+            display, region = _format_location_with_region(raw_f, c, reverse_geocode_fn)
+            farthest_spot["name"] = display
+            farthest_spot["region"] = region
+            resolved_loc[raw_f] = (display, region)
 
-    # Enrich top away spots & farthest_spot with State or Country (and strip internal _centroid)
-    top_away = away_spots[:4]
-    for spot in top_away:
-        display, region = _format_location_with_region(spot["name"], spot.pop("_centroid", None), reverse_geocode_fn)
-        spot["name"] = display
-        spot["region"] = region
+    away_spots_by_dist = sorted(
+        away_spots, key=lambda s: (s["distance_from_home_km"] or 0, s["count"]), reverse=True
+    )
 
-    # Ensure farthest_spot is also enriched if not already in top_away
-    if farthest_spot is not None and "_centroid" in farthest_spot:
-        display, region = _format_location_with_region(
-            farthest_spot["name"], farthest_spot.pop("_centroid", None), reverse_geocode_fn
-        )
-        farthest_spot["name"] = display
-        farthest_spot["region"] = region
+    def _clean_spot(s: dict[str, Any] | None) -> dict[str, Any] | None:
+        if s is None:
+            return None
+        return {k: v for k, v in s.items() if k != "raw_name"}
 
-    return {
+    locations_slide = {
         "id": "locations",
         "kicker": "WHERE YOU MOVED",
         "title": "Home Turf & Away Adventures",
@@ -693,9 +727,171 @@ def _build_locations_slide(
             "pct": home_pct,
             "km": home_km,
         },
-        "farthest_spot": farthest_spot,
-        "away_spots": top_away,
+        "farthest_spot": _clean_spot(farthest_spot),
+        "away_spots": [_clean_spot(s) for s in away_spots_by_dist[:4]],
     }
+
+    # --- Slide B: Home Away From Home (Second Base + State/Country Passport) ---
+    second_home_slide = None
+    region_counts: Counter[str] = Counter()
+    region_acts: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
+    region_dists: defaultdict[str, list[int]] = defaultdict(list)
+    for raw_name, acts_list in loc_acts.items():
+        disp, reg = resolved_loc.get(raw_name, (raw_name, None))
+        bucket = reg or disp
+        region_counts[bucket] += len(acts_list)
+        region_acts[bucket].extend(acts_list)
+        if raw_name != home_raw and home_centroid and loc_coords[raw_name]:
+            pts = loc_coords[raw_name]
+            c = (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+            region_dists[bucket].append(int(round(_haversine_km(home_centroid[0], home_centroid[1], c[0], c[1]))))
+
+    home_bucket = home_region or home_display
+    passport = [
+        {"region": reg, "count": cnt, "is_home": (reg == home_bucket)}
+        for reg, cnt in region_counts.most_common(8)
+    ]
+
+    # Pick #1 most-visited away region (or #1 most-visited away spot if all in same region)
+    away_region_candidates = [(reg, cnt) for reg, cnt in region_counts.most_common() if reg != home_bucket and cnt >= 2]
+    second_base = None
+    if away_region_candidates:
+        sb_name, sb_count = away_region_candidates[0]
+        sb_acts = region_acts[sb_name]
+        sb_dist_away = int(round(sum(region_dists[sb_name]) / len(region_dists[sb_name]))) if region_dists[sb_name] else None
+    else:
+        away_spot_candidates = sorted([s for s in away_spots if s["count"] >= 2], key=lambda s: s["count"], reverse=True)
+        if away_spot_candidates:
+            top_s = away_spot_candidates[0]
+            sb_name = top_s["name"]
+            sb_count = top_s["count"]
+            sb_acts = loc_acts[top_s["raw_name"]]
+            sb_dist_away = top_s["distance_from_home_km"]
+        else:
+            sb_acts = []
+            sb_name = ""
+            sb_count = 0
+            sb_dist_away = None
+
+    if sb_acts and sb_count >= 2:
+        sb_months = []
+        sb_sports: Counter[str] = Counter()
+        sb_km = 0.0
+        sb_hrs = 0.0
+        for a in sb_acts:
+            dt = _parse_local_dt(a.get("startTimeLocal") or a.get("startTimeGMT"))
+            if dt:
+                sb_months.append(dt.month)
+            atype = (a.get("activityType") or {}).get("typeKey") or a.get("typeKey") or "other"
+            sb_sports[atype] += 1
+            sb_km += float(a.get("distance") or 0.0) / 1000.0
+            sb_hrs += float(a.get("duration") or 0.0) / 3600.0
+        season_title, month_window = _season_label_from_months(sb_months)
+        top_sb_key = sb_sports.most_common(1)[0][0]
+        sb_sport_lbl, sb_sport_emoji, _ = _sport_meta(top_sb_key)
+        second_base = {
+            "name": sb_name,
+            "season_title": season_title,
+            "month_window": month_window,
+            "count": sb_count,
+            "km": round(sb_km, 1),
+            "hours": round(sb_hrs, 1),
+            "distance_from_home_km": sb_dist_away,
+            "top_sport": f"{sb_sport_emoji} {sb_sport_lbl}",
+        }
+
+    if second_base or len(passport) >= 2:
+        second_home_slide = {
+            "id": "second_home",
+            "kicker": "HOME AWAY FROM HOME",
+            "title": second_base["season_title"] if second_base else f"{len(passport)} Regions Explored",
+            "second_base": second_base,
+            "passport": passport,
+            "region_count": len(region_counts),
+        }
+
+    # --- Slide C: Biggest Away Moments (Travel Superlatives) ---
+    away_moments_slide = None
+    away_acts_all: list[tuple[dict[str, Any], str, int | None]] = []
+    away_month_counts: Counter[int] = Counter()
+    total_away_km = 0.0
+    for s in away_spots:
+        raw_n = s["raw_name"]
+        disp_n = s["name"]
+        d_home = s["distance_from_home_km"]
+        for a in loc_acts[raw_n]:
+            away_acts_all.append((a, disp_n, d_home))
+            total_away_km += float(a.get("distance") or 0.0) / 1000.0
+            dt = _parse_local_dt(a.get("startTimeLocal") or a.get("startTimeGMT"))
+            if dt:
+                away_month_counts[dt.month] += 1
+
+    if away_acts_all:
+        items = []
+        if farthest_spot and farthest_spot.get("distance_from_home_km"):
+            items.append(
+                {
+                    "emoji": "🌍",
+                    "label": "Farthest From Home",
+                    "value": f"{farthest_spot['distance_from_home_km']:,} km",
+                    "sub": f"{farthest_spot['name']} • {farthest_spot['highlight_activity']}",
+                }
+            )
+        longest_away_dist = max(away_acts_all, key=lambda t: float(t[0].get("distance") or 0.0))
+        if float(longest_away_dist[0].get("distance") or 0.0) > 0:
+            ld_km = round(float(longest_away_dist[0]["distance"]) / 1000.0, 1)
+            items.append(
+                {
+                    "emoji": "🗺️",
+                    "label": "Longest Away Workout",
+                    "value": f"{ld_km} km",
+                    "sub": f"{longest_away_dist[1]} • {longest_away_dist[0].get('activityName') or 'Away Session'}",
+                }
+            )
+        biggest_away_climb = max(away_acts_all, key=lambda t: float(t[0].get("elevationGain") or 0.0))
+        if float(biggest_away_climb[0].get("elevationGain") or 0.0) >= 100:
+            el_m = int(round(float(biggest_away_climb[0]["elevationGain"])))
+            items.append(
+                {
+                    "emoji": "⛰️",
+                    "label": "Biggest Away Climb",
+                    "value": f"{el_m:,} m",
+                    "sub": f"{biggest_away_climb[1]} • {biggest_away_climb[0].get('activityName') or 'Mountain Effort'}",
+                }
+            )
+        else:
+            longest_away_dur = max(away_acts_all, key=lambda t: float(t[0].get("duration") or 0.0))
+            mins = int(round(float(longest_away_dur[0].get("duration") or 0.0) / 60.0))
+            hrs, rem = divmod(mins, 60)
+            items.append(
+                {
+                    "emoji": "⏱️",
+                    "label": "Longest Away Grind",
+                    "value": f"{hrs}h {rem}m" if hrs else f"{rem}m",
+                    "sub": f"{longest_away_dur[1]} • {longest_away_dur[0].get('activityName') or 'Away Session'}",
+                }
+            )
+        if away_month_counts:
+            top_m, top_m_cnt = away_month_counts.most_common(1)[0]
+            items.append(
+                {
+                    "emoji": "📅",
+                    "label": "Most Traveled Month",
+                    "value": MONTH_NAMES[top_m - 1],
+                    "sub": f"{top_m_cnt} away workout{'s' if top_m_cnt != 1 else ''}",
+                }
+            )
+
+        away_moments_slide = {
+            "id": "away_moments",
+            "kicker": "TRAVEL SUPERLATIVES",
+            "title": "Biggest Away Moments",
+            "away_sessions": len(away_acts_all),
+            "total_away_km": round(total_away_km, 1),
+            "items": items[:4],
+        }
+
+    return locations_slide, second_home_slide, away_moments_slide
 
 
 def _quantize_level(val: float, max_val: float) -> int:
@@ -1321,8 +1517,10 @@ def analyze_garmin_data(
     # New: Popular Workout Highlights
     sport_highlights_slide = _build_sport_highlights_slide(activities, min_sessions=3)
 
-    # New: Location Highlights (Home Turf + Vacation / Away Adventures)
-    locations_slide = _build_locations_slide(activities, reverse_geocode_fn=reverse_geocode_fn)
+    # New: Location Highlights (Home Turf + Second Base + Biggest Away Moments)
+    locations_slide, second_home_slide, away_moments_slide = _build_travel_slides(
+        activities, reverse_geocode_fn=reverse_geocode_fn
+    )
 
     # New: Workout Heatmaps (daily calendar + weekday x time-of-day)
     end_ref = max(active_dates) if active_dates else today
@@ -1470,6 +1668,10 @@ def analyze_garmin_data(
         slides.append(sport_highlights_slide)
     if locations_slide:
         slides.append(locations_slide)
+    if second_home_slide:
+        slides.append(second_home_slide)
+    if away_moments_slide:
+        slides.append(away_moments_slide)
 
     slides.append(
         {
@@ -1603,14 +1805,14 @@ def build_demo_wrapped() -> dict[str, Any]:
             lat = None
             lon = None
             if is_outdoor:
-                # Realistic Home Turf (Boulder, CO) + 4 vacation/travel trips across the year
+                # Realistic Home Turf (Boulder, CO) + Summer Base (Lake Tahoe, CA) + vacation trips
                 if d.month == 3 and 10 <= d.day <= 18:
                     loc_name, lat, lon = "Moab, UT", 38.5733, -109.5498
                     title = "Red Rock Slickrock Trail"
                 elif d.month == 7 and 4 <= d.day <= 14:
                     loc_name, lat, lon = "Chamonix, France", 45.9237, 6.8694
                     title = "Alpine Valley Pass Run"
-                elif d.month == 9 and 12 <= d.day <= 19:
+                elif (d.month == 6 and 12 <= d.day <= 28) or (d.month == 8 and 1 <= d.day <= 22):
                     loc_name, lat, lon = "Lake Tahoe, CA", 39.0968, -120.0324
                     title = "Emerald Bay Rim Ride"
                 elif d.month == 11 and 22 <= d.day <= 29:
