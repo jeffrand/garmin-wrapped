@@ -95,13 +95,13 @@
   let selectedSportHighlightIdx = 0;
   const urlUnitsParam = new URLSearchParams(window.location.search).get("units");
   let unitSystem =
-    urlUnitsParam === "imperial"
-      ? "imperial"
-      : urlUnitsParam === "metric"
+    urlUnitsParam === "metric"
       ? "metric"
-      : localStorage.getItem("gw_units") === "imperial"
+      : urlUnitsParam === "imperial"
       ? "imperial"
-      : "metric";
+      : localStorage.getItem("gw_units") === "metric"
+      ? "metric"
+      : "imperial";
   let toastTimer = null;
 
   const KM_TO_MI = 0.621371;
@@ -417,8 +417,8 @@
     if (includeSlide && slide && slide.id && slide.id !== "intro" && slide.id !== "finale") {
       params.set("slide", slide.id);
     }
-    if (isImperial()) {
-      params.set("units", "imperial");
+    if (!isImperial()) {
+      params.set("units", "metric");
     }
     const qs = params.toString();
     return `${window.location.origin}/w/${encodeURIComponent(currentReport.share_id)}${qs ? `?${qs}` : ""}`;

@@ -401,32 +401,32 @@ def test_og_meta_tags_and_dynamic_png_cards(tmp_path: Path):
         assert re.search(r'/static/styles\.css\?v=[0-9a-f]{10}', home.text)
         assert re.search(r'/static/card-export\.js\?v=[0-9a-f]{10}', home.text)
 
-        # 4. Metric shared page OG meta tags (Discord & X preview)
+        # 4. Default (Imperial) shared page OG meta tags (Discord & X preview)
         shared = client.get(
             f"/w/{share_id}",
             headers={"x-forwarded-proto": "https", "host": "wrapped.randshift.com", "user-agent": "Discordbot/2.0"},
         )
         assert shared.status_code == 200
         assert f'property="og:image" content="https://wrapped.randshift.com/og/{share_id}.png"' in shared.text
-        assert " km •" in shared.text
+        assert " mi •" in shared.text
         assert "Alex's" in shared.text or "Alex&#x27;s" in shared.text
         assert "Mercer" not in shared.text
         assert 'property="og:image:width" content="1200"' in shared.text
 
-        # 5. Imperial shared page OG meta tags
-        shared_imp = client.get(
-            f"/w/{share_id}?units=imperial",
+        # 5. Metric shared page OG meta tags (?units=metric)
+        shared_met = client.get(
+            f"/w/{share_id}?units=metric",
             headers={"x-forwarded-proto": "https", "host": "wrapped.randshift.com"},
         )
-        assert shared_imp.status_code == 200
-        assert f'property="og:image" content="https://wrapped.randshift.com/og/{share_id}.png?units=imperial"' in shared_imp.text
-        assert f'property="og:url" content="https://wrapped.randshift.com/w/{share_id}?units=imperial"' in shared_imp.text
-        assert " mi •" in shared_imp.text
+        assert shared_met.status_code == 200
+        assert f'property="og:image" content="https://wrapped.randshift.com/og/{share_id}.png?units=metric"' in shared_met.text
+        assert f'property="og:url" content="https://wrapped.randshift.com/w/{share_id}?units=metric"' in shared_met.text
+        assert " km •" in shared_met.text
 
-        # 6. Dynamic PNG endpoints return valid 1200x630 PNGs & separate cache entries for metric vs imperial
+        # 6. Dynamic PNG endpoints return valid 1200x630 PNGs & separate cache entries for imperial (default) vs metric
         default_resp = client.get("/og/default.png")
-        metric_resp = client.get(f"/og/{share_id}.png")
-        imperial_resp = client.get(f"/og/{share_id}.png?units=imperial")
+        imperial_resp = client.get(f"/og/{share_id}.png")
+        metric_resp = client.get(f"/og/{share_id}.png?units=metric")
         for resp in (default_resp, metric_resp, imperial_resp):
             assert resp.status_code == 200
             assert resp.headers["content-type"] == "image/png"
@@ -436,23 +436,23 @@ def test_og_meta_tags_and_dynamic_png_cards(tmp_path: Path):
 
         # 7. Per-slide shareable deep links & slide-specific OG PNG previews
         slide_page = client.get(
-            f"/w/{share_id}?slide=power_zones&units=imperial",
+            f"/w/{share_id}?slide=power_zones&units=metric",
             headers={"x-forwarded-proto": "https", "host": "wrapped.randshift.com"},
         )
         assert slide_page.status_code == 200
         assert (
-            f'property="og:image" content="https://wrapped.randshift.com/og/{share_id}.png?slide=power_zones&amp;units=imperial"'
+            f'property="og:image" content="https://wrapped.randshift.com/og/{share_id}.png?slide=power_zones&amp;units=metric"'
             in slide_page.text
         )
         assert "Wattage" in slide_page.text
 
         pz_png = client.get(f"/og/{share_id}.png?slide=power_zones")
-        sh_png = client.get(f"/og/{share_id}.png?slide=second_home&units=imperial")
+        sh_png = client.get(f"/og/{share_id}.png?slide=second_home&units=metric")
         for r in (pz_png, sh_png):
             assert r.status_code == 200
             assert r.headers["content-type"] == "image/png"
             assert Image.open(io.BytesIO(r.content)).size == (1200, 630)
-        assert pz_png.content != metric_resp.content
+        assert pz_png.content != imperial_resp.content
         assert sh_png.content != pz_png.content
 
 

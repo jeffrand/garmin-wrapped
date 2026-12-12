@@ -375,10 +375,10 @@ def _extract_slide_preview(
 
 
 def render_wrapped_og_png(
-    report: dict[str, Any], *, units: str = "metric", slide_id: str | None = None
+    report: dict[str, Any], *, units: str = "imperial", slide_id: str | None = None
 ) -> bytes:
     """Render a personalized 1200x630 Discord/Twitter/iMessage preview PNG (whole Wrapped or specific slide)."""
-    imperial = str(units or "metric").lower() == "imperial"
+    imperial = str(units or "imperial").lower() != "metric"
     c1, c2, c3 = _SLIDE_GRADIENTS.get(slide_id or "finale", _SLIDE_GRADIENTS["finale"])
     base = _make_gradient_bg(OG_WIDTH, OG_HEIGHT, c1, c2, c3).convert("RGBA")
     overlay = Image.new("RGBA", (OG_WIDTH, OG_HEIGHT), (0, 0, 0, 0))
