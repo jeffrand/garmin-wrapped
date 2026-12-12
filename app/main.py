@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import hmac
 import html
 import json
@@ -142,6 +143,19 @@ def _build_og_tags(
     )
 
 
+def _compute_asset_version() -> str:
+    """Short content hash across static assets to bust Cloudflare & browser caches on every deploy."""
+    h = hashlib.sha256()
+    for fname in ("styles.css", "app.js", "card-export.js"):
+        p = STATIC_DIR / fname
+        if p.exists():
+            h.update(p.read_bytes())
+    return h.hexdigest()[:10]
+
+
+_ASSET_VERSION = _compute_asset_version()
+
+
 def _render_index_with_meta(
     base_html: str,
     *,
@@ -165,6 +179,10 @@ def _render_index_with_meta(
     )
     # Remove duplicate static theme-color tag if replaced
     out = out.replace('  <meta name="theme-color" id="theme-color-meta" content="#f5fbff">\n', "", 1)
+    # Cache-bust static assets so Cloudflare / mobile browsers always load the latest JS & CSS
+    out = out.replace('href="/static/styles.css"', f'href="/static/styles.css?v={_ASSET_VERSION}"')
+    out = out.replace('src="/static/card-export.js"', f'src="/static/card-export.js?v={_ASSET_VERSION}"')
+    out = out.replace('src="/static/app.js"', f'src="/static/app.js?v={_ASSET_VERSION}"')
     return out
 
 
