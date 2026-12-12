@@ -456,28 +456,16 @@ def _build_pace_zones_slide(activities: list[dict[str, Any]]) -> dict[str, Any] 
 
 
 def _build_power_zones_slide(activities: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Aggregate time spent in Garmin Power Zones (Cycling & Running Power)."""
-    zone_secs = [0.0] * 5
+    """Aggregate time spent in Garmin Cycling/Running Power Zones (7 Coggan zones: Z1-Z7)."""
+    zone_secs = [0.0] * 7
     power_activities = 0
 
     for act in activities:
-        z1 = float(act.get("powerTimeInZone_1") or 0.0)
-        z2 = float(act.get("powerTimeInZone_2") or 0.0)
-        z3 = float(act.get("powerTimeInZone_3") or 0.0)
-        z4 = float(act.get("powerTimeInZone_4") or 0.0)
-        z5 = (
-            float(act.get("powerTimeInZone_5") or 0.0)
-            + float(act.get("powerTimeInZone_6") or 0.0)
-            + float(act.get("powerTimeInZone_7") or 0.0)
-        )
-        s = z1 + z2 + z3 + z4 + z5
-        if s > 0:
+        z_vals = [float(act.get(f"powerTimeInZone_{i}") or 0.0) for i in range(1, 8)]
+        if sum(z_vals) > 0:
             power_activities += 1
-            zone_secs[0] += z1
-            zone_secs[1] += z2
-            zone_secs[2] += z3
-            zone_secs[3] += z4
-            zone_secs[4] += z5
+            for i in range(7):
+                zone_secs[i] += z_vals[i]
 
     total_secs = sum(zone_secs)
     if total_secs < 300:
@@ -488,7 +476,9 @@ def _build_power_zones_slide(activities: list[dict[str, Any]]) -> dict[str, Any]
         ("Z2", "Endurance", "#38BDF8"),
         ("Z3", "Tempo", "#34D399"),
         ("Z4", "Threshold (FTP)", "#FBBF24"),
-        ("Z5+", "VO2 / Anaerobic", "#FB7185"),
+        ("Z5", "VO2 Max", "#FB923C"),
+        ("Z6", "Anaerobic", "#F43F5E"),
+        ("Z7", "Neuromuscular", "#C084FC"),
     ]
     zones = []
     for i, (code, name, color) in enumerate(meta):
@@ -496,11 +486,10 @@ def _build_power_zones_slide(activities: list[dict[str, Any]]) -> dict[str, Any]
         pct = int(round((zone_secs[i] / total_secs) * 100))
         zones.append({"zone": code, "name": name, "color": color, "hours": hrs, "pct": pct})
 
-    dominant = max(zones, key=lambda z: z["pct"])
-    ftp_plus_hrs = round((zone_secs[3] + zone_secs[4]) / 3600.0, 1)
+    ftp_plus_hrs = round(sum(zone_secs[3:]) / 3600.0, 1)
     return {
         "id": "power_zones",
-        "kicker": "POWER ZONES",
+        "kicker": "POWER ZONES (Z1–Z7)",
         "title": f"{round(total_secs / 3600.0, 1)} hrs of Wattage",
         "total_hours": round(total_secs / 3600.0, 1),
         "power_activities": power_activities,
@@ -1842,11 +1831,13 @@ def build_demo_wrapped() -> dict[str, Any]:
                 "hrTimeInZone_5": round(dur * rng.uniform(0.02, 0.06), 1),
             }
             if key in ("cycling", "running", "trail_running"):
-                act_obj["powerTimeInZone_1"] = round(dur * rng.uniform(0.12, 0.22), 1)
-                act_obj["powerTimeInZone_2"] = round(dur * rng.uniform(0.32, 0.44), 1)
-                act_obj["powerTimeInZone_3"] = round(dur * rng.uniform(0.18, 0.26), 1)
-                act_obj["powerTimeInZone_4"] = round(dur * rng.uniform(0.09, 0.16), 1)
-                act_obj["powerTimeInZone_5"] = round(dur * rng.uniform(0.03, 0.08), 1)
+                act_obj["powerTimeInZone_1"] = round(dur * rng.uniform(0.12, 0.20), 1)
+                act_obj["powerTimeInZone_2"] = round(dur * rng.uniform(0.30, 0.42), 1)
+                act_obj["powerTimeInZone_3"] = round(dur * rng.uniform(0.16, 0.24), 1)
+                act_obj["powerTimeInZone_4"] = round(dur * rng.uniform(0.08, 0.14), 1)
+                act_obj["powerTimeInZone_5"] = round(dur * rng.uniform(0.04, 0.08), 1)
+                act_obj["powerTimeInZone_6"] = round(dur * rng.uniform(0.02, 0.05), 1)
+                act_obj["powerTimeInZone_7"] = round(dur * rng.uniform(0.005, 0.02), 1)
             if loc_name:
                 act_obj["locationName"] = loc_name
                 act_obj["startLatitude"] = lat

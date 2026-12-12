@@ -410,8 +410,29 @@
 
   resetSyncBtn.addEventListener("click", resetToAuth);
 
+  function buildCurrentShareUrl({ includeSlide = true } = {}) {
+    if (!currentReport || !currentReport.share_id) return window.location.href;
+    const params = new URLSearchParams();
+    const slide = (currentReport.slides || [])[currentSlideIdx];
+    if (includeSlide && slide && slide.id && slide.id !== "intro" && slide.id !== "finale") {
+      params.set("slide", slide.id);
+    }
+    if (isImperial()) {
+      params.set("units", "imperial");
+    }
+    const qs = params.toString();
+    return `${window.location.origin}/w/${encodeURIComponent(currentReport.share_id)}${qs ? `?${qs}` : ""}`;
+  }
+
+  function syncBrowserUrl() {
+    if (!currentReport || !currentReport.share_id) return;
+    const full = buildCurrentShareUrl({ includeSlide: true });
+    const rel = full.replace(window.location.origin, "");
+    window.history.replaceState({ shareId: currentReport.share_id }, "", rel);
+  }
+
   // ---------- Wrapped Story Loader & Renderer ----------
-  async function loadWrapped(shareId, pushHistory = false) {
+  async function loadWrapped(shareId, pushHistory = false, initialSlideId = null) {
     const res = await fetch(`/api/wrapped/${encodeURIComponent(shareId)}`);
     if (!res.ok) {
       showToast("That Wrapped link was not found.");
@@ -421,10 +442,13 @@
       return;
     }
     currentReport = await res.json();
-    currentSlideIdx = 0;
+    const slides = currentReport.slides || [];
+    const foundIdx = initialSlideId ? slides.findIndex((s) => s.id === initialSlideId) : -1;
+    currentSlideIdx = foundIdx >= 0 ? foundIdx : 0;
 
     if (pushHistory) {
-      window.history.pushState({ shareId }, "", `/w/${encodeURIComponent(shareId)}`);
+      const full = buildCurrentShareUrl({ includeSlide: true });
+      window.history.pushState({ shareId }, "", full.replace(window.location.origin, ""));
     }
 
     storyMeta.textContent = `GARMIN WRAPPED • ${currentReport.year}`;
@@ -1053,12 +1077,13 @@
       slideStage.innerHTML = renderSlideHtml(slide);
       slideStage.scrollTop = 0;
       renderProgressSegments();
+      syncBrowserUrl();
       slideCounter.textContent = `${currentSlideIdx + 1} / ${slides.length}`;
       prevBtn.disabled = currentSlideIdx === 0;
       nextBtn.textContent = currentSlideIdx === slides.length - 1 ? "Replay ↺" : "Next →";
 
       const copyBtn = document.getElementById("copy-link-btn");
-      if (copyBtn) copyBtn.addEventListener("click", handleShareLink);
+      if (copyBtn) copyBtn.addEventListener("click", () => handleShareLink({ includeSlide: false }));
       const pngBtn = document.getElementById("download-png-btn");
       if (pngBtn) {
         pngBtn.addEventListener("click", () => {
@@ -1082,16 +1107,19 @@
     }
   }
 
-  async function handleShareLink() {
+  async function handleShareLink({ includeSlide = true } = {}) {
     if (!currentReport || !currentReport.share_id) return;
     trackClientEvent("share_link", currentReport.share_id);
-    const qs = isImperial() ? "?units=imperial" : "";
-    const shareUrl = `${window.location.origin}/w/${currentReport.share_id}${qs}`;
+    const shareUrl = buildCurrentShareUrl({ includeSlide });
+    const slide = (currentReport.slides || [])[currentSlideIdx];
+    const pageLabel = includeSlide && slide && slide.id !== "intro" && slide.id !== "finale"
+      ? `${slide.title || slide.kicker} — `
+      : "";
     if (navigator.share) {
       try {
         await navigator.share({
           title: `${currentReport.athlete_name}'s Garmin Wrapped ${currentReport.year}`,
-          text: `Check out my Garmin Wrapped ${currentReport.year}!`,
+          text: `${pageLabel}Check out my Garmin Wrapped ${currentReport.year}!`,
           url: shareUrl,
         });
         return;
@@ -1101,7 +1129,9 @@
     }
     try {
       await navigator.clipboard.writeText(shareUrl);
-      showToast("Shareable link copied to clipboard!");
+      showToast(includeSlide && slide && slide.id !== "intro" && slide.id !== "finale"
+        ? "Link to this slide copied!"
+        : "Shareable link copied to clipboard!");
     } catch {
       showToast(`Share URL: ${shareUrl}`);
     }
@@ -1135,19 +1165,14 @@
       }
       syncUnitsButton();
       if (currentReport) {
-        const qs = isImperial() ? "?units=imperial" : "";
-        window.history.replaceState(
-          { shareId: currentReport.share_id },
-          "",
-          `/w/${encodeURIComponent(currentReport.share_id)}${qs}`
-        );
+        syncBrowserUrl();
         renderSlide("forward", false);
       }
       showToast(isImperial() ? "Switched to Imperial (mi / ft)" : "Switched to Metric (km / m)");
     });
   }
 
-  hudShareBtn.addEventListener("click", handleShareLink);
+  hudShareBtn.addEventListener("click", () => handleShareLink({ includeSlide: true }));
   hudHomeBtn.addEventListener("click", () => {
     trackClientEvent("make_yours_click", currentReport?.share_id || null);
     window.history.pushState({}, "", "/");
@@ -1204,9 +1229,10 @@
     }
   });
 
-  // Boot: detect /w/{share_id} URL on initial load
+  // Boot: detect /w/{share_id}[?slide=...] URL on initial load
   const match = window.location.pathname.match(/^\/w\/([^/]+)$/);
   if (match && match[1]) {
-    loadWrapped(decodeURIComponent(match[1]), false);
+    const initialSlide = new URLSearchParams(window.location.search).get("slide");
+    loadWrapped(decodeURIComponent(match[1]), false, initialSlide);
   }
 })();

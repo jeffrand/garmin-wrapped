@@ -1029,22 +1029,22 @@ button, .btn, .nav-btn, .hud-btn, .sport-tab, .share-btn {
 .zone-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 .zone-row {
   background: rgba(255, 255, 255, 0.14);
   border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 14px;
-  padding: 9px 12px;
+  border-radius: 12px;
+  padding: 7px 11px;
 }
 .zone-row-head {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 8px;
-  font-size: 0.82rem;
+  font-size: 0.79rem;
   font-weight: 800;
-  margin-bottom: 6px;
+  margin-bottom: 5px;
 }
 .zone-label-group {
   display: inline-flex;

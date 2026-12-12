@@ -97,10 +97,11 @@ def test_demo_wrapped_has_all_19_adaptive_slides():
     assert am["total_away_km"] > 0
     assert len(am["items"]) == 4
 
-    # 6. Time-in-Zones slides (HR, Running Pace, Power)
+    # 6. Time-in-Zones slides (HR 5 zones, Running Pace 5 zones, Power 7 Coggan zones Z1-Z7)
     assert len(by_id["hr_zones"]["zones"]) == 5
     assert len(by_id["pace_zones"]["zones"]) == 5
-    assert len(by_id["power_zones"]["zones"]) == 5
+    assert len(by_id["power_zones"]["zones"]) == 7
+    assert [z["zone"] for z in by_id["power_zones"]["zones"]] == ["Z1", "Z2", "Z3", "Z4", "Z5", "Z6", "Z7"]
     # 7. Demo athlete swims + bikes + runs -> Triple Threat (with stored archetype_signals)
     assert "archetype_signals" in report
     assert by_id["sport_dna"]["archetype"]["title"] == "Triple Threat"
@@ -432,6 +433,27 @@ def test_og_meta_tags_and_dynamic_png_cards(tmp_path: Path):
             img = Image.open(io.BytesIO(resp.content))
             assert img.size == (1200, 630)
         assert metric_resp.content != imperial_resp.content
+
+        # 7. Per-slide shareable deep links & slide-specific OG PNG previews
+        slide_page = client.get(
+            f"/w/{share_id}?slide=power_zones&units=imperial",
+            headers={"x-forwarded-proto": "https", "host": "wrapped.randshift.com"},
+        )
+        assert slide_page.status_code == 200
+        assert (
+            f'property="og:image" content="https://wrapped.randshift.com/og/{share_id}.png?slide=power_zones&amp;units=imperial"'
+            in slide_page.text
+        )
+        assert "Wattage" in slide_page.text
+
+        pz_png = client.get(f"/og/{share_id}.png?slide=power_zones")
+        sh_png = client.get(f"/og/{share_id}.png?slide=second_home&units=imperial")
+        for r in (pz_png, sh_png):
+            assert r.status_code == 200
+            assert r.headers["content-type"] == "image/png"
+            assert Image.open(io.BytesIO(r.content)).size == (1200, 630)
+        assert pz_png.content != metric_resp.content
+        assert sh_png.content != pz_png.content
 
 
 def test_frontend_metric_to_imperial_js_converter():

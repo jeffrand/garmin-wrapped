@@ -274,9 +274,11 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
         origin = _public_origin(request)
         visitor_id, is_new = _get_or_create_visitor_id(request)
         units = "imperial" if request.query_params.get("units", "").lower() == "imperial" else "metric"
-        units_qs = "?units=imperial" if units == "imperial" else ""
+        slide_param = (request.query_params.get("slide") or "").strip().lower()[:32] or None
         report = _sanitize_report_name(store.get(share_id))
 
+        qs_parts = []
+        valid_slide = None
         if report:
             _track(request, "shared_view", visitor_id, share_id=share_id)
             year = report.get("year", 2026)
@@ -284,21 +286,41 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
             slides = report.get("slides") or []
             intro = next((s for s in slides if s.get("id") == "intro"), {})
             finale = next((s for s in slides if s.get("id") == "finale"), {})
-            arch = (finale.get("archetype") or {}).get("title") or "Year in Motion"
-            title = f"{athlete}'s {year} Garmin Wrapped — {arch}"
-            if units == "imperial":
-                miles = round(float(intro.get("total_miles") or float(intro.get("total_km", 0) or 0) * 0.621371), 1)
-                dist_txt = f"{miles:,} mi"
+            if slide_param:
+                valid_slide = next((s for s in slides if s.get("id") == slide_param), None)
+
+            if valid_slide and valid_slide.get("id") != "finale":
+                qs_parts.append(f"slide={valid_slide['id']}")
+                kicker = valid_slide.get("kicker") or "Garmin Wrapped"
+                s_title = valid_slide.get("title") or kicker
+                title = f"{athlete}'s {year} Garmin Wrapped — {s_title}"
+                desc = (
+                    valid_slide.get("insight")
+                    or valid_slide.get("comparison")
+                    or valid_slide.get("fun_fact")
+                    or (valid_slide.get("archetype") or {}).get("tagline")
+                    or f"{kicker}: {s_title}. Tap to explore the full {year} Garmin Wrapped!"
+                )
             else:
-                dist_txt = f"{intro.get('total_km', 0):,} km"
-            desc = (
-                f"{intro.get('total_activities', 0)} activities • "
-                f"{intro.get('total_hours', 0)} hrs • "
-                f"{dist_txt} • "
-                f"{finale.get('longest_streak', 0)}-day streak. See the full story!"
-            )
-            image_url = f"{origin}/og/{share_id}.png{units_qs}"
+                arch = (finale.get("archetype") or {}).get("title") or "Year in Motion"
+                title = f"{athlete}'s {year} Garmin Wrapped — {arch}"
+                if units == "imperial":
+                    miles = round(float(intro.get("total_miles") or float(intro.get("total_km", 0) or 0) * 0.621371), 1)
+                    dist_txt = f"{miles:,} mi"
+                else:
+                    dist_txt = f"{intro.get('total_km', 0):,} km"
+                desc = (
+                    f"{intro.get('total_activities', 0)} activities • "
+                    f"{intro.get('total_hours', 0)} hrs • "
+                    f"{dist_txt} • "
+                    f"{finale.get('longest_streak', 0)}-day streak. See the full story!"
+                )
+            if units == "imperial":
+                qs_parts.append("units=imperial")
+            qs = f"?{'&'.join(qs_parts)}" if qs_parts else ""
+            image_url = f"{origin}/og/{share_id}.png{qs}"
         else:
+            qs = "?units=imperial" if units == "imperial" else ""
             title = "Garmin Wrapped — Your Year in Motion"
             desc = "Turn your last 365 days of Garmin fitness data into a bright, shareable story."
             image_url = f"{origin}/og/default.png"
@@ -307,7 +329,7 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
             _base_html(),
             title=title,
             description=desc,
-            url=f"{origin}/w/{share_id}{units_qs}",
+            url=f"{origin}/w/{share_id}{qs}",
             image_url=image_url,
             theme_color="#007CC3",
         )
@@ -329,13 +351,16 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
     @app.get("/og/{share_id}.png", include_in_schema=False)
     async def og_wrapped_image(share_id: str, request: Request) -> Response:
         units = "imperial" if request.query_params.get("units", "").lower() == "imperial" else "metric"
-        cache_key = f"{share_id}:{units}"
+        slide_id = (request.query_params.get("slide") or "").strip().lower()[:32] or None
+        cache_key = f"{share_id}:{units}:{slide_id or 'default'}"
         if cache_key not in og_cache:
             report = _sanitize_report_name(store.get(share_id))
             if not report:
                 return await og_default_image()
-            og_cache[cache_key] = await asyncio.to_thread(render_wrapped_og_png, report, units=units)
-            if len(og_cache) > 200:
+            og_cache[cache_key] = await asyncio.to_thread(
+                render_wrapped_og_png, report, units=units, slide_id=slide_id
+            )
+            if len(og_cache) > 400:
                 og_cache.clear()
         return Response(
             content=og_cache[cache_key],
