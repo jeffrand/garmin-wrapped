@@ -295,3 +295,102 @@ def test_live_sync_with_mfa_flow(tmp_path: Path):
             raw_db_bytes = (tmp_path / "mfa.db").read_bytes()
             assert b"MySecretPassword" not in raw_db_bytes
             assert b"jordan@example.com" not in raw_db_bytes
+
+
+def test_og_meta_tags_and_dynamic_png_cards(tmp_path: Path):
+    import io
+    from PIL import Image
+
+    app = create_app(db_path=tmp_path / "og.db")
+    share_id = app.state.store.save(build_demo_wrapped(), is_demo=True)
+
+    with TestClient(app) as client:
+        # Landing page OG meta tags with proxy headers (like Railway + Cloudflare)
+        home = client.get("/", headers={"x-forwarded-proto": "https", "host": "wrapped.randshift.com"})
+        assert home.status_code == 200
+        assert 'property="og:image" content="https://wrapped.randshift.com/og/default.png"' in home.text
+        assert 'name="twitter:card" content="summary_large_image"' in home.text
+
+        # Personalized shared page OG meta tags (Discord & X preview)
+        shared = client.get(
+            f"/w/{share_id}",
+            headers={"x-forwarded-proto": "https", "host": "wrapped.randshift.com", "user-agent": "Discordbot/2.0"},
+        )
+        assert shared.status_code == 200
+        assert f'property="og:image" content="https://wrapped.randshift.com/og/{share_id}.png"' in shared.text
+        assert "Alex Mercer" in shared.text
+        assert 'property="og:image:width" content="1200"' in shared.text
+
+        # Dynamic PNG endpoints return valid 1200x630 PNGs
+        for path in ("/og/default.png", f"/og/{share_id}.png"):
+            img_resp = client.get(path)
+            assert img_resp.status_code == 200
+            assert img_resp.headers["content-type"] == "image/png"
+            img = Image.open(io.BytesIO(img_resp.content))
+            assert img.size == (1200, 630)
+
+
+def test_metrics_tracking_shared_only_viewers_and_admin_auth(tmp_path: Path, monkeypatch):
+    app = create_app(db_path=tmp_path / "metrics.db")
+    share_id = app.state.store.save(build_demo_wrapped(), is_demo=False)
+
+    with TestClient(app) as client:
+        # 1. Bot previewing /w/{share_id} must NOT be counted
+        client.get(f"/w/{share_id}", headers={"user-agent": "Discordbot/2.0", "cf-ipcountry": "US"})
+
+        # 2. Visitor A: views shared link ONLY (from Denver, CO, US on iPhone via Discord)
+        client.cookies.set("gw_vid", "visitor_shared_only_1")
+        client.get(
+            f"/w/{share_id}",
+            headers={
+                "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)",
+                "cf-ipcountry": "US",
+                "cf-region": "Colorado",
+                "cf-ipcity": "Denver",
+                "referer": "https://discord.com/channels/123",
+            },
+        )
+
+        # 3. Visitor B: views shared link, then shares it & runs demo (creator conversion)
+        client.cookies.set("gw_vid", "visitor_creator_2")
+        client.get(
+            f"/w/{share_id}",
+            headers={"cf-ipcountry": "CA", "cf-region": "Ontario", "cf-ipcity": "Toronto"},
+        )
+        client.post("/api/events", json={"event_type": "share_link", "share_id": share_id})
+        client.post("/api/events", json={"event_type": "share_png", "share_id": share_id})
+        demo_job = client.post("/api/demo").json()["job_id"]
+        for _ in range(40):
+            if client.get(f"/api/jobs/{demo_job}").json()["status"] == "ready":
+                break
+            time.sleep(0.1)
+
+        # Enforce ADMIN_TOKEN when configured
+        monkeypatch.setenv("ADMIN_TOKEN", "top-secret-token")
+        assert client.get("/api/admin/metrics").status_code == 401
+        assert client.get("/admin/metrics?token=wrong").status_code == 401
+
+        res = client.get("/api/admin/metrics?token=top-secret-token")
+        assert res.status_code == 200
+        m = res.json()
+        ov = m["overview"]
+        assert ov["unique_visitors"] == 2
+        assert ov["mobile_visitors"] == 1
+        assert ov["shared_viewers_total"] == 2
+        assert ov["shared_only_viewers"] == 1
+        assert ov["shared_to_creator_conversions"] == 1
+        assert ov["total_shares"] == 2
+        assert ov["share_link_count"] == 1
+        assert ov["share_png_count"] == 1
+
+        countries = {loc["country"] for loc in m["locations"]}
+        assert "US" in countries and "CA" in countries
+        refs = {r["referrer_host"] for r in m["referrers"]}
+        assert "discord.com" in refs
+
+        # HTML dashboard renders cleanly
+        html_res = client.get("/admin/metrics?token=top-secret-token")
+        assert html_res.status_code == 200
+        assert "Shared-Only Viewers" in html_res.text
+        assert "Denver, Colorado, US" in html_res.text
+

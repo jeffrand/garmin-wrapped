@@ -131,7 +131,12 @@ class SyncManager:
                 q.put_nowait(snapshot)
 
     async def start_live_sync(
-        self, email: str, password: str, *, force_refresh: bool = False
+        self,
+        email: str,
+        password: str,
+        *,
+        force_refresh: bool = False,
+        analytics_meta: dict[str, Any] | None = None,
     ) -> SyncJob:
         """Check salted scrypt cache first; otherwise encrypt credentials in memory and launch Garmin sync."""
         self._loop = asyncio.get_running_loop()
@@ -144,6 +149,12 @@ class SyncManager:
             for cached_share_id, verifier in candidates:
                 matched = await asyncio.to_thread(verify_password, password, verifier)
                 if matched:
+                    if analytics_meta and analytics_meta.get("visitor_id"):
+                        self.store.record_event(
+                            event_type="sync_cache_hit",
+                            share_id=cached_share_id,
+                            **analytics_meta,
+                        )
                     job = SyncJob(
                         job_id=job_id,
                         status="ready",
@@ -169,6 +180,7 @@ class SyncManager:
                 "password": password,
                 "account_hash": account_hash,
                 "auth_verifier": auth_verifier,
+                "analytics_meta": analytics_meta,
             },
             ttl_seconds=180,
         )
@@ -191,16 +203,16 @@ class SyncManager:
         asyncio.create_task(self._resume_mfa_job(job_id, mfa_code.strip()))
         return job
 
-    async def start_demo_sync(self) -> SyncJob:
+    async def start_demo_sync(self, *, analytics_meta: dict[str, Any] | None = None) -> SyncJob:
         """Run a fast background demo job so the user experiences the full async flow."""
         self._loop = asyncio.get_running_loop()
         job_id = secrets.token_urlsafe(10)
         job = SyncJob(job_id=job_id, status="queued", progress=10, message="Booting Demo Athlete dataset…")
         self._jobs[job_id] = job
-        asyncio.create_task(self._run_demo_job(job_id))
+        asyncio.create_task(self._run_demo_job(job_id, analytics_meta=analytics_meta))
         return job
 
-    async def _run_demo_job(self, job_id: str) -> None:
+    async def _run_demo_job(self, job_id: str, *, analytics_meta: dict[str, Any] | None = None) -> None:
         job = self._jobs[job_id]
         try:
             await asyncio.sleep(0.35)
@@ -211,6 +223,8 @@ class SyncManager:
             self._emit(job, status="analyzing", progress=90, message="Minting your Garmin Wrapped slides…")
             report = await asyncio.to_thread(build_demo_wrapped)
             share_id = self.store.save(report, is_demo=True)
+            if analytics_meta and analytics_meta.get("visitor_id"):
+                self.store.record_event(event_type="demo_complete", share_id=share_id, **analytics_meta)
             self._emit(
                 job,
                 status="ready",
@@ -235,6 +249,7 @@ class SyncManager:
             client = Garmin(creds["email"], creds["password"], return_on_mfa=True)
             account_hash = creds.get("account_hash")
             auth_verifier = creds.get("auth_verifier")
+            analytics_meta = creds.get("analytics_meta")
             # Clear local dict reference promptly
             creds.clear()
 
@@ -247,6 +262,7 @@ class SyncManager:
                         "client_state": client_state,
                         "account_hash": account_hash,
                         "auth_verifier": auth_verifier,
+                        "analytics_meta": analytics_meta,
                     },
                     ttl_seconds=300,
                 )
@@ -258,7 +274,9 @@ class SyncManager:
                 )
                 return
 
-            await self._fetch_and_finalize(job, client, account_hash=account_hash, auth_verifier=auth_verifier)
+            await self._fetch_and_finalize(
+                job, client, account_hash=account_hash, auth_verifier=auth_verifier, analytics_meta=analytics_meta
+            )
 
         except GarminConnectAuthenticationError:
             self._emit(
@@ -300,9 +318,12 @@ class SyncManager:
             client = Garmin()
             account_hash = sealed.get("account_hash")
             auth_verifier = sealed.get("auth_verifier")
+            analytics_meta = sealed.get("analytics_meta")
             await asyncio.to_thread(client.resume_login, sealed["client_state"], mfa_code)
             sealed.clear()
-            await self._fetch_and_finalize(job, client, account_hash=account_hash, auth_verifier=auth_verifier)
+            await self._fetch_and_finalize(
+                job, client, account_hash=account_hash, auth_verifier=auth_verifier, analytics_meta=analytics_meta
+            )
         except GarminConnectAuthenticationError:
             self._emit(
                 job,
@@ -321,6 +342,7 @@ class SyncManager:
         *,
         account_hash: str | None = None,
         auth_verifier: str | None = None,
+        analytics_meta: dict[str, Any] | None = None,
     ) -> None:
         self._emit(job, status="fetching_activities", progress=40, message="Fetching the last year of activities…")
         today = date.today()
@@ -375,6 +397,8 @@ class SyncManager:
             account_hash=account_hash,
             auth_verifier=auth_verifier,
         )
+        if analytics_meta and analytics_meta.get("visitor_id"):
+            self.store.record_event(event_type="sync_live_complete", share_id=share_id, **analytics_meta)
         self._emit(
             job,
             status="ready",

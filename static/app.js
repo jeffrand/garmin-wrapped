@@ -90,6 +90,19 @@
   let toastTimer = null;
 
   // ---------- Helpers ----------
+  function trackClientEvent(eventType, shareId = null) {
+    try {
+      fetch("/api/events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ event_type: eventType, share_id: shareId }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch {
+      // non-blocking analytics
+    }
+  }
+
   function showToast(msg) {
     toastEl.textContent = msg;
     toastEl.hidden = false;
@@ -836,6 +849,7 @@
       const pngBtn = document.getElementById("download-png-btn");
       if (pngBtn) {
         pngBtn.addEventListener("click", () => {
+          trackClientEvent("share_png", currentReport?.share_id || null);
           window.downloadWrappedCard(currentReport);
           showToast("Preparing 1080×1920 PNG card…");
         });
@@ -857,6 +871,7 @@
 
   async function handleShareLink() {
     if (!currentReport || !currentReport.share_id) return;
+    trackClientEvent("share_link", currentReport.share_id);
     const shareUrl = `${window.location.origin}/w/${currentReport.share_id}`;
     if (navigator.share) {
       try {
@@ -898,6 +913,7 @@
 
   hudShareBtn.addEventListener("click", handleShareLink);
   hudHomeBtn.addEventListener("click", () => {
+    trackClientEvent("make_yours_click", currentReport?.share_id || null);
     window.history.pushState({}, "", "/");
     wrappedView.hidden = true;
     landingView.hidden = false;

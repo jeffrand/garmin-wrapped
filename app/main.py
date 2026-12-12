@@ -1,25 +1,47 @@
-"""FastAPI entrypoint for Garmin Wrapped."""
+"""FastAPI entrypoint for Garmin Wrapped with Open Graph previews and lightweight metrics."""
 
 from __future__ import annotations
 
 import asyncio
+import hmac
+import html
 import json
 import os
+import secrets
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.garmin_sync import SyncManager
+from app.metrics_ui import render_metrics_html
+from app.og_image import render_default_og_png, render_wrapped_og_png
 from app.security import EphemeralVault
 from app.storage import WrappedStore
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = ROOT_DIR / "static"
 DATA_DIR = Path(os.getenv("DATA_DIR", str(ROOT_DIR / "data")))
+
+_BOT_UA_MARKERS = (
+    "discordbot",
+    "twitterbot",
+    "slackbot",
+    "facebookexternalhit",
+    "linkedinbot",
+    "whatsapp",
+    "telegrambot",
+    "embedly",
+    "pinterest",
+    "bot/",
+    "crawler",
+    "spider",
+)
+_ALLOWED_CLIENT_EVENTS = {"share_link", "share_png", "make_yours_click"}
 
 
 class SyncRequest(BaseModel):
@@ -32,8 +54,141 @@ class MfaRequest(BaseModel):
     code: str = Field(..., min_length=4, max_length=16)
 
 
+class ClientEventRequest(BaseModel):
+    event_type: str = Field(..., min_length=2, max_length=48)
+    share_id: str | None = Field(default=None, max_length=32)
+
+
+def _public_origin(request: Request) -> str:
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "https"
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    return f"{proto}://{host}".rstrip("/")
+
+
+def _is_bot(request: Request) -> bool:
+    ua = (request.headers.get("user-agent") or "").lower()
+    return any(marker in ua for marker in _BOT_UA_MARKERS)
+
+
+def _is_mobile(request: Request) -> bool:
+    ua = (request.headers.get("user-agent") or "").lower()
+    return any(tok in ua for tok in ("iphone", "ipad", "android", "mobile"))
+
+
+def _extract_geo(request: Request) -> tuple[str | None, str | None, str | None]:
+    country = (
+        request.headers.get("cf-ipcountry")
+        or request.headers.get("x-vercel-ip-country")
+        or request.headers.get("x-country")
+    )
+    if country and country.upper() in ("XX", "T1"):
+        country = None
+    region = request.headers.get("cf-region") or request.headers.get("x-vercel-ip-country-region")
+    city = request.headers.get("cf-ipcity") or request.headers.get("x-vercel-ip-city")
+    return country, region, city
+
+
+def _extract_referrer_host(request: Request) -> str | None:
+    ref = request.headers.get("referer") or ""
+    if not ref:
+        return None
+    try:
+        ref_host = (urlparse(ref).hostname or "").lower()
+        cur_host = (request.headers.get("host") or "").split(":")[0].lower()
+        if not ref_host or ref_host == cur_host:
+            return None
+        return ref_host
+    except Exception:
+        return None
+
+
+def _get_or_create_visitor_id(request: Request) -> tuple[str, bool]:
+    existing = request.cookies.get("gw_vid")
+    if existing and len(existing) >= 8:
+        return existing[:64], False
+    return secrets.token_urlsafe(12), True
+
+
+def _build_og_tags(
+    *,
+    title: str,
+    description: str,
+    url: str,
+    image_url: str,
+    theme_color: str = "#007CC3",
+) -> str:
+    t = html.escape(title, quote=True)
+    d = html.escape(description, quote=True)
+    u = html.escape(url, quote=True)
+    img = html.escape(image_url, quote=True)
+    tc = html.escape(theme_color, quote=True)
+    return (
+        f'  <meta name="description" content="{d}">\n'
+        f'  <meta property="og:type" content="website">\n'
+        f'  <meta property="og:site_name" content="Garmin Wrapped">\n'
+        f'  <meta property="og:title" content="{t}">\n'
+        f'  <meta property="og:description" content="{d}">\n'
+        f'  <meta property="og:url" content="{u}">\n'
+        f'  <meta property="og:image" content="{img}">\n'
+        f'  <meta property="og:image:type" content="image/png">\n'
+        f'  <meta property="og:image:width" content="1200">\n'
+        f'  <meta property="og:image:height" content="630">\n'
+        f'  <meta name="twitter:card" content="summary_large_image">\n'
+        f'  <meta name="twitter:title" content="{t}">\n'
+        f'  <meta name="twitter:description" content="{d}">\n'
+        f'  <meta name="twitter:image" content="{img}">\n'
+        f'  <meta name="theme-color" id="theme-color-meta" content="{tc}">'
+    )
+
+
+def _render_index_with_meta(
+    base_html: str,
+    *,
+    title: str,
+    description: str,
+    url: str,
+    image_url: str,
+    theme_color: str = "#007CC3",
+) -> str:
+    og_block = _build_og_tags(
+        title=title,
+        description=description,
+        url=url,
+        image_url=image_url,
+        theme_color=theme_color,
+    )
+    out = base_html.replace(
+        "<title>Garmin Wrapped — Your Year in Motion</title>",
+        f"<title>{html.escape(title)}</title>\n{og_block}",
+        1,
+    )
+    # Remove duplicate static theme-color tag if replaced
+    out = out.replace('  <meta name="theme-color" id="theme-color-meta" content="#f5fbff">\n', "", 1)
+    return out
+
+
+def _check_admin_auth(request: Request) -> None:
+    expected = (os.getenv("ADMIN_TOKEN") or "").strip()
+    if not expected:
+        client_host = request.client.host if request.client else ""
+        if client_host in ("127.0.0.1", "::1", "testclient"):
+            return
+        raise HTTPException(
+            status_code=503,
+            detail="Set ADMIN_TOKEN environment variable to access /admin/metrics remotely.",
+        )
+
+    provided = request.query_params.get("token") or request.headers.get("x-admin-token") or ""
+    if not provided:
+        auth = request.headers.get("authorization") or ""
+        if auth.lower().startswith("bearer "):
+            provided = auth[7:].strip()
+    if not provided or not hmac.compare_digest(provided, expected):
+        raise HTTPException(status_code=401, detail="Invalid or missing admin token.")
+
+
 def create_app(db_path: Path | str | None = None) -> FastAPI:
-    app = FastAPI(title="Garmin Wrapped", version="1.0.0")
+    app = FastAPI(title="Garmin Wrapped", version="1.2.0")
     vault = EphemeralVault(default_ttl_seconds=300)
     store = WrappedStore(db_path or (DATA_DIR / "wrapped.db"))
     sync_manager = SyncManager(vault=vault, store=store)
@@ -41,27 +196,139 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
     app.state.vault = vault
     app.state.store = store
     app.state.sync_manager = sync_manager
+    og_cache: dict[str, bytes] = {}
 
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
+    def _base_html() -> str:
+        return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+
+    def _track(request: Request, event_type: str, visitor_id: str, share_id: str | None = None) -> None:
+        if _is_bot(request):
+            return
+        country, region, city = _extract_geo(request)
+        store.record_event(
+            event_type=event_type,
+            visitor_id=visitor_id,
+            share_id=share_id,
+            country=country,
+            region=region,
+            city=city,
+            referrer_host=_extract_referrer_host(request),
+            is_mobile=_is_mobile(request),
+        )
+
     @app.get("/", include_in_schema=False)
-    async def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html")
+    async def index(request: Request) -> HTMLResponse:
+        origin = _public_origin(request)
+        visitor_id, is_new = _get_or_create_visitor_id(request)
+        _track(request, "landing_view", visitor_id)
+
+        rendered = _render_index_with_meta(
+            _base_html(),
+            title="Garmin Wrapped — Your Year in Motion",
+            description="Turn your last 365 days of Garmin runs, rides, sleep, readiness, and heatmaps into a bright, shareable story.",
+            url=f"{origin}/",
+            image_url=f"{origin}/og/default.png",
+            theme_color="#007CC3",
+        )
+        resp = HTMLResponse(rendered)
+        if is_new:
+            resp.set_cookie("gw_vid", visitor_id, max_age=60 * 60 * 24 * 365, httponly=True, samesite="lax")
+        return resp
 
     @app.get("/w/{share_id}", include_in_schema=False)
-    async def shared_page(share_id: str) -> FileResponse:
-        # Serve the SPA shell; frontend reads /w/{share_id} and hydrates from /api/wrapped/{share_id}
-        return FileResponse(STATIC_DIR / "index.html")
+    async def shared_page(share_id: str, request: Request) -> HTMLResponse:
+        origin = _public_origin(request)
+        visitor_id, is_new = _get_or_create_visitor_id(request)
+        report = store.get(share_id)
+
+        if report:
+            _track(request, "shared_view", visitor_id, share_id=share_id)
+            year = report.get("year", 2026)
+            athlete = report.get("athlete_name") or "Garmin Athlete"
+            slides = report.get("slides") or []
+            intro = next((s for s in slides if s.get("id") == "intro"), {})
+            finale = next((s for s in slides if s.get("id") == "finale"), {})
+            arch = (finale.get("archetype") or {}).get("title") or "Year in Motion"
+            title = f"{athlete}'s {year} Garmin Wrapped — {arch}"
+            desc = (
+                f"{intro.get('total_activities', 0)} activities • "
+                f"{intro.get('total_hours', 0)} hrs • "
+                f"{intro.get('total_km', 0):,} km • "
+                f"{finale.get('longest_streak', 0)}-day streak. See the full story!"
+            )
+            image_url = f"{origin}/og/{share_id}.png"
+        else:
+            title = "Garmin Wrapped — Your Year in Motion"
+            desc = "Turn your last 365 days of Garmin fitness data into a bright, shareable story."
+            image_url = f"{origin}/og/default.png"
+
+        rendered = _render_index_with_meta(
+            _base_html(),
+            title=title,
+            description=desc,
+            url=f"{origin}/w/{share_id}",
+            image_url=image_url,
+            theme_color="#007CC3",
+        )
+        resp = HTMLResponse(rendered)
+        if is_new:
+            resp.set_cookie("gw_vid", visitor_id, max_age=60 * 60 * 24 * 365, httponly=True, samesite="lax")
+        return resp
+
+    @app.get("/og/default.png", include_in_schema=False)
+    async def og_default_image() -> Response:
+        if "default" not in og_cache:
+            og_cache["default"] = await asyncio.to_thread(render_default_og_png)
+        return Response(
+            content=og_cache["default"],
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
+    @app.get("/og/{share_id}.png", include_in_schema=False)
+    async def og_wrapped_image(share_id: str) -> Response:
+        if share_id not in og_cache:
+            report = store.get(share_id)
+            if not report:
+                return await og_default_image()
+            og_cache[share_id] = await asyncio.to_thread(render_wrapped_og_png, report)
+            if len(og_cache) > 200:
+                og_cache.clear()
+        return Response(
+            content=og_cache[share_id],
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
 
     @app.get("/api/health")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.post("/api/events")
+    async def track_client_event(body: ClientEventRequest, request: Request) -> dict[str, str]:
+        if body.event_type not in _ALLOWED_CLIENT_EVENTS:
+            raise HTTPException(status_code=400, detail="Unsupported event type")
+        visitor_id, _ = _get_or_create_visitor_id(request)
+        _track(request, body.event_type, visitor_id, share_id=body.share_id)
+        return {"status": "recorded"}
+
     @app.post("/api/sync")
-    async def start_sync(body: SyncRequest) -> dict[str, Any]:
+    async def start_sync(body: SyncRequest, request: Request) -> dict[str, Any]:
+        visitor_id, _ = _get_or_create_visitor_id(request)
+        country, region, city = _extract_geo(request)
+        meta = {
+            "visitor_id": visitor_id,
+            "country": country,
+            "region": region,
+            "city": city,
+            "referrer_host": _extract_referrer_host(request),
+            "is_mobile": _is_mobile(request),
+        }
         job = await sync_manager.start_live_sync(
-            body.email.strip(), body.password, force_refresh=body.force_refresh
+            body.email.strip(), body.password, force_refresh=body.force_refresh, analytics_meta=meta
         )
         return {
             "job_id": job.job_id,
@@ -82,8 +349,18 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
         return {"job_id": job.job_id, "status": job.status}
 
     @app.post("/api/demo")
-    async def start_demo() -> dict[str, Any]:
-        job = await sync_manager.start_demo_sync()
+    async def start_demo(request: Request) -> dict[str, Any]:
+        visitor_id, _ = _get_or_create_visitor_id(request)
+        country, region, city = _extract_geo(request)
+        meta = {
+            "visitor_id": visitor_id,
+            "country": country,
+            "region": region,
+            "city": city,
+            "referrer_host": _extract_referrer_host(request),
+            "is_mobile": _is_mobile(request),
+        }
+        job = await sync_manager.start_demo_sync(analytics_meta=meta)
         return {"job_id": job.job_id, "status": job.status}
 
     @app.get("/api/jobs/{job_id}")
@@ -131,6 +408,16 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
         if not report:
             raise HTTPException(status_code=404, detail="Wrapped report not found")
         return report
+
+    @app.get("/api/admin/metrics")
+    async def admin_metrics_json(request: Request) -> dict[str, Any]:
+        _check_admin_auth(request)
+        return store.get_metrics_summary()
+
+    @app.get("/admin/metrics", include_in_schema=False)
+    async def admin_metrics_page(request: Request) -> HTMLResponse:
+        _check_admin_auth(request)
+        return HTMLResponse(render_metrics_html(store.get_metrics_summary()))
 
     return app
 
