@@ -300,45 +300,120 @@ def test_live_sync_with_mfa_flow(tmp_path: Path):
 
 def test_og_meta_tags_and_dynamic_png_cards(tmp_path: Path):
     import io
+    import re
     from PIL import Image
+    from app.og_image import _convert_stat_imperial, render_wrapped_og_png
 
+    # 1. Unit tests for _convert_stat_imperial
+    assert _convert_stat_imperial("4,384 km") == "2,724 mi"
+    assert _convert_stat_imperial("74,183 m") == "243,383 ft"
+    assert _convert_stat_imperial("214") == "214"
+    assert _convert_stat_imperial("303.2h") == "303.2h"
+    assert _convert_stat_imperial("Running") == "Running"
+
+    demo = build_demo_wrapped()
     app = create_app(db_path=tmp_path / "og.db")
-    share_id = app.state.store.save(build_demo_wrapped(), is_demo=True)
+    share_id = app.state.store.save(demo, is_demo=True)
+
+    # 2. Rendered metric vs imperial OG PNGs must both be 1200x630 and have distinct pixels
+    png_metric_direct = render_wrapped_og_png(demo, units="metric")
+    png_imperial_direct = render_wrapped_og_png(demo, units="imperial")
+    assert png_metric_direct != png_imperial_direct
 
     with TestClient(app) as client:
-        # Landing page OG meta tags with proxy headers (like Railway + Cloudflare)
+        # 3. Landing page OG meta tags + cache-busted static assets
         home = client.get("/", headers={"x-forwarded-proto": "https", "host": "wrapped.randshift.com"})
         assert home.status_code == 200
         assert 'property="og:image" content="https://wrapped.randshift.com/og/default.png"' in home.text
         assert 'name="twitter:card" content="summary_large_image"' in home.text
+        assert re.search(r'/static/app\.js\?v=[0-9a-f]{10}', home.text)
+        assert re.search(r'/static/styles\.css\?v=[0-9a-f]{10}', home.text)
+        assert re.search(r'/static/card-export\.js\?v=[0-9a-f]{10}', home.text)
 
-        # Personalized shared page OG meta tags (Discord & X preview)
+        # 4. Metric shared page OG meta tags (Discord & X preview)
         shared = client.get(
             f"/w/{share_id}",
             headers={"x-forwarded-proto": "https", "host": "wrapped.randshift.com", "user-agent": "Discordbot/2.0"},
         )
         assert shared.status_code == 200
         assert f'property="og:image" content="https://wrapped.randshift.com/og/{share_id}.png"' in shared.text
+        assert " km •" in shared.text
         assert "Alex's" in shared.text or "Alex&#x27;s" in shared.text
         assert "Mercer" not in shared.text
         assert 'property="og:image:width" content="1200"' in shared.text
 
-        # Dynamic PNG endpoints return valid 1200x630 PNGs (both metric and imperial)
-        for path in ("/og/default.png", f"/og/{share_id}.png", f"/og/{share_id}.png?units=imperial"):
-            img_resp = client.get(path)
-            assert img_resp.status_code == 200
-            assert img_resp.headers["content-type"] == "image/png"
-            img = Image.open(io.BytesIO(img_resp.content))
-            assert img.size == (1200, 630)
-
-        # Imperial share URL injects imperial OG image & mi description
+        # 5. Imperial shared page OG meta tags
         shared_imp = client.get(
             f"/w/{share_id}?units=imperial",
             headers={"x-forwarded-proto": "https", "host": "wrapped.randshift.com"},
         )
         assert shared_imp.status_code == 200
         assert f'property="og:image" content="https://wrapped.randshift.com/og/{share_id}.png?units=imperial"' in shared_imp.text
+        assert f'property="og:url" content="https://wrapped.randshift.com/w/{share_id}?units=imperial"' in shared_imp.text
         assert " mi •" in shared_imp.text
+
+        # 6. Dynamic PNG endpoints return valid 1200x630 PNGs & separate cache entries for metric vs imperial
+        default_resp = client.get("/og/default.png")
+        metric_resp = client.get(f"/og/{share_id}.png")
+        imperial_resp = client.get(f"/og/{share_id}.png?units=imperial")
+        for resp in (default_resp, metric_resp, imperial_resp):
+            assert resp.status_code == 200
+            assert resp.headers["content-type"] == "image/png"
+            img = Image.open(io.BytesIO(resp.content))
+            assert img.size == (1200, 630)
+        assert metric_resp.content != imperial_resp.content
+
+
+def test_frontend_metric_to_imperial_js_converter():
+    """Verify static/app.js convertUnitText handles km, m, yd, /km, km/h, and °C/°F without false positives."""
+    import shutil
+    import subprocess
+
+    node_bin = shutil.which("node")
+    if not node_bin:
+        return
+
+    app_js = (Path(__file__).resolve().parent.parent / "static" / "app.js").read_text(encoding="utf-8")
+    # Extract convertUnitText + constants and run assertions in Node
+    script = """
+    const KM_TO_MI = 0.621371;
+    const M_TO_FT = 3.28084;
+    const M_TO_YD = 1.09361;
+    let unitSystem = "imperial";
+    const isImperial = () => unitSystem === "imperial";
+    """
+    start = app_js.index("function convertUnitText(")
+    end = app_js.index("window.convertGarminUnitText", start)
+    fn_src = app_js[start:end]
+
+    assertions = """
+    const assert = require("assert");
+    // Pace
+    assert.strictEqual(convertUnitText("4:52 /km"), "7:50 /mi");
+    assert.strictEqual(convertUnitText("5:00 /km"), "8:03 /mi");
+    // Speed
+    assert.strictEqual(convertUnitText("32.3 km/h"), "20.1 mph");
+    // Distance
+    assert.strictEqual(convertUnitText("73.6 km"), "45.7 mi");
+    assert.strictEqual(convertUnitText("4,086 km"), "2,539 mi");
+    // Elevation vs swim/row meters
+    assert.strictEqual(convertUnitText("1,261 m"), "4,137 ft");
+    assert.strictEqual(convertUnitText("9,924 m", { isWaterOrRow: true }), "10,853 yd");
+    // Temperature
+    assert.strictEqual(convertUnitText("1.5°C (35°F)"), "35°F (1.5°C)");
+    // Non-matching strings must stay untouched
+    assert.strictEqual(convertUnitText("55 min"), "55 min");
+    assert.strictEqual(convertUnitText("189 bpm"), "189 bpm");
+    assert.strictEqual(convertUnitText("214"), "214");
+    // Metric mode returns input unchanged
+    unitSystem = "metric";
+    assert.strictEqual(convertUnitText("73.6 km"), "73.6 km");
+    assert.strictEqual(convertUnitText("4:52 /km"), "4:52 /km");
+    console.log("ALL_JS_UNIT_TESTS_PASSED");
+    """
+    res = subprocess.run([node_bin, "-e", script + fn_src + assertions], capture_output=True, text=True, check=False)
+    assert res.returncode == 0, f"Node unit test failed: {res.stderr}"
+    assert "ALL_JS_UNIT_TESTS_PASSED" in res.stdout
 
 
 def test_metrics_tracking_shared_only_viewers_and_admin_auth(tmp_path: Path, monkeypatch):
