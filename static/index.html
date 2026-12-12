@@ -109,7 +109,7 @@
 
           <div class="security-note">
             <span class="lock-icon" aria-hidden="true">🔒</span>
-            <span><strong>AES-256-GCM encrypted in memory only.</strong> Your password is never written to disk, databases, or logs, and is discarded immediately after sync. <button type="button" id="open-privacy-inline" class="inline-link-btn">Read Privacy Statement</button></span>
+            <span><strong>Your Garmin login is never saved.</strong> We only use it to build your Wrapped and store only aggregated stats. <button type="button" id="open-privacy-inline" class="inline-link-btn">Read Privacy Statement</button></span>
           </div>
         </div>
 
@@ -255,11 +255,11 @@
       <button type="button" id="close-privacy" class="dialog-close" aria-label="Close privacy statement">✕</button>
     </div>
     <div class="privacy-dialog-body">
-      <p><strong>Garmin Wrapped</strong> is built to keep your fitness data minimal, transparent, and under your control:</p>
+      <p><strong>Garmin Wrapped</strong> keeps things simple and private:</p>
       <ul>
-        <li><strong>Credentials &amp; MFA:</strong> Your Garmin email, password, and any 2-step verification session cookies are encrypted in volatile RAM (AES-256-GCM) only while your background sync runs. Plaintext credentials are never logged or saved to disk. To avoid re-downloading from Garmin on repeat sign-ins, we store only a one-way salted <code>scrypt</code> hash verifier for the current year.</li>
-        <li><strong>Raw Garmin Data:</strong> Full activity lists, raw GPS routes, exact home coordinates, heart-rate streams, and raw wellness logs are processed in memory only and discarded immediately after generating your slides.</li>
-        <li><strong>Shareable Links (<code>/w/&lt;id&gt;</code>):</strong> Only the final aggregated Wrapped summary JSON (slide totals, sport highlights, general city/area names, and daily workout minute buckets) is stored so your shareable link works. Anyone with your link can view that summary.</li>
+        <li><strong>Account Credentials:</strong> We never store your Garmin email, password, or verification codes. They are only used temporarily to pull your year in review and are discarded immediately after.</li>
+        <li><strong>Location &amp; Raw Activity Data:</strong> We never store your GPS routes, exact coordinates, or raw workout and health logs.</li>
+        <li><strong>What We Keep:</strong> We only save your aggregated Wrapped summary stats (totals, sport highlights, general city/state names, and daily workout minutes) so your shareable link keeps working. Anyone with your link can view that summary.</li>
       </ul>
       <p class="privacy-foot">Unofficial tool — not affiliated with or endorsed by Garmin Ltd.</p>
     </div>
