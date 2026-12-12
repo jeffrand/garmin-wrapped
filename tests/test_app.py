@@ -259,7 +259,8 @@ def test_live_sync_with_mfa_flow(tmp_path: Path):
             assert not app.state.vault.has(f"mfa:{job_id}")
 
             wrapped = client.get(f"/api/wrapped/{poll['wrapped_id']}").json()
-            assert wrapped["athlete_name"] == "Jordan Trail"
+            assert wrapped["athlete_name"] == "Jordan"
+            assert "Jordan Trail" not in str(wrapped)
             assert wrapped["is_demo"] is False
             # Ensure password never appears in stored report
             assert "MySecretPassword" not in str(wrapped)
@@ -318,7 +319,8 @@ def test_og_meta_tags_and_dynamic_png_cards(tmp_path: Path):
         )
         assert shared.status_code == 200
         assert f'property="og:image" content="https://wrapped.randshift.com/og/{share_id}.png"' in shared.text
-        assert "Alex Mercer" in shared.text
+        assert "Alex's" in shared.text or "Alex&#x27;s" in shared.text
+        assert "Mercer" not in shared.text
         assert 'property="og:image:width" content="1200"' in shared.text
 
         # Dynamic PNG endpoints return valid 1200x630 PNGs

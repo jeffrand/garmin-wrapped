@@ -17,6 +17,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from app.analyzer import first_name_only
 from app.garmin_sync import SyncManager
 from app.metrics_ui import render_metrics_html
 from app.og_image import render_default_og_png, render_wrapped_og_png
@@ -167,6 +168,18 @@ def _render_index_with_meta(
     return out
 
 
+def _sanitize_report_name(report: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Ensure saved reports (including older ones) never expose a last name."""
+    if not report:
+        return report
+    safe_name = first_name_only(report.get("athlete_name"))
+    report["athlete_name"] = safe_name
+    for slide in report.get("slides") or []:
+        if isinstance(slide, dict) and "athlete_name" in slide:
+            slide["athlete_name"] = first_name_only(slide.get("athlete_name"))
+    return report
+
+
 def _check_admin_auth(request: Request) -> None:
     expected = (os.getenv("ADMIN_TOKEN") or "").strip()
     if not expected:
@@ -242,7 +255,7 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
     async def shared_page(share_id: str, request: Request) -> HTMLResponse:
         origin = _public_origin(request)
         visitor_id, is_new = _get_or_create_visitor_id(request)
-        report = store.get(share_id)
+        report = _sanitize_report_name(store.get(share_id))
 
         if report:
             _track(request, "shared_view", visitor_id, share_id=share_id)
@@ -291,7 +304,7 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
     @app.get("/og/{share_id}.png", include_in_schema=False)
     async def og_wrapped_image(share_id: str) -> Response:
         if share_id not in og_cache:
-            report = store.get(share_id)
+            report = _sanitize_report_name(store.get(share_id))
             if not report:
                 return await og_default_image()
             og_cache[share_id] = await asyncio.to_thread(render_wrapped_og_png, report)
@@ -404,7 +417,7 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
 
     @app.get("/api/wrapped/{share_id}")
     async def get_wrapped(share_id: str) -> dict[str, Any]:
-        report = store.get(share_id)
+        report = _sanitize_report_name(store.get(share_id))
         if not report:
             raise HTTPException(status_code=404, detail="Wrapped report not found")
         return report

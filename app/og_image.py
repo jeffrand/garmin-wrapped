@@ -15,6 +15,8 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
+from app.analyzer import first_name_only
+
 OG_WIDTH = 1200
 OG_HEIGHT = 630
 
@@ -194,7 +196,7 @@ def render_wrapped_og_png(report: dict[str, Any]) -> bytes:
     intro = next((s for s in slides if s.get("id") == "intro"), {})
     arch = finale.get("archetype") or {"title": "All-Season Explorer", "tagline": "A full year in motion."}
 
-    athlete = _clean_text(report.get("athlete_name") or finale.get("athlete_name") or "Garmin Athlete")
+    athlete = _clean_text(first_name_only(report.get("athlete_name") or finale.get("athlete_name") or "Garmin Athlete"))
     arch_title = _clean_text(arch.get("title") or "All-Season Explorer")
     tagline = _clean_text(arch.get("tagline") or intro.get("comparison") or "A full year in motion.")
 

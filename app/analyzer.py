@@ -671,6 +671,14 @@ def _build_readiness_slide(
     }
 
 
+def first_name_only(name: str | None) -> str:
+    """Return only the athlete's first name for privacy (never expose last names)."""
+    cleaned = str(name or "").strip()
+    if not cleaned or cleaned.lower() == "garmin athlete":
+        return "Garmin Athlete"
+    return cleaned.split()[0]
+
+
 def analyze_garmin_data(
     activities: list[dict[str, Any]],
     *,
@@ -684,6 +692,7 @@ def analyze_garmin_data(
     year: int | None = None,
 ) -> dict[str, Any]:
     """Build the full adaptive Garmin Wrapped JSON payload."""
+    athlete_name = first_name_only(athlete_name)
     today = date.today()
     report_year = year or today.year
     label = period_label or f"Last 365 Days ({report_year})"
