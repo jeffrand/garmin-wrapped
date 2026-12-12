@@ -33,6 +33,28 @@
   const hudShareBtn = document.getElementById("hud-share-btn");
   const hudHomeBtn = document.getElementById("hud-home-btn");
   const toastEl = document.getElementById("toast");
+  const themeColorMeta = document.getElementById("theme-color-meta");
+
+  const SLIDE_THEME_COLORS = {
+    intro: "#0066b2",
+    sport_dna: "#005f99",
+    prs: "#ff5e3a",
+    sport_highlights: "#0077b6",
+    locations: "#0077b6",
+    rhythm: "#0077b6",
+    heatmaps: "#005f73",
+    streaks: "#00a878",
+    steps: "#0284c7",
+    recovery: "#2563eb",
+    readiness: "#0f766e",
+    quirky_awards: "#ec4899",
+    yoy: "#0d9488",
+    finale: "#004e89",
+  };
+
+  function setBrowserThemeColor(hex) {
+    if (themeColorMeta) themeColorMeta.setAttribute("content", hex);
+  }
 
   const privacyDialog = document.getElementById("privacy-dialog");
   const openPrivacyTop = document.getElementById("open-privacy-top");
@@ -404,6 +426,7 @@
             </div>
           </div>
           <div class="callout-banner">🗺️ ${escapeHtml(slide.comparison)}</div>
+          <div class="swipe-hint">← Swipe or tap Next to explore →</div>
         `;
 
       case "sport_dna": {
@@ -605,8 +628,9 @@
           })
           .join("");
 
+        const slotShortMap = { Morning: "AM", Midday: "Noon", Evening: "PM", Night: "Late" };
         const wdHeaders = `<span class="wd-col-hdr"></span>` +
-          (wd.slots || []).map((s) => `<span class="wd-col-hdr">${escapeHtml(s.slice(0, 4))}</span>`).join("") +
+          (wd.slots || []).map((s) => `<span class="wd-col-hdr">${escapeHtml(slotShortMap[s] || s.slice(0, 4))}</span>`).join("") +
           `<span class="wd-col-hdr">Hrs</span>`;
 
         const wdRows = (wd.rows || [])
@@ -629,7 +653,9 @@
               <span>📅 Workout Time per Day</span>
               <span class="hm-sub">Peak: ${escapeHtml(daily.best_day_mins)}m (${escapeHtml(daily.best_day_date)}) • Avg active: ${escapeHtml(daily.avg_active_mins)}m</span>
             </div>
-            <div class="cal-heatmap" aria-label="Daily workout minutes calendar heatmap">${calCells}</div>
+            <div class="cal-heatmap-scroll" tabindex="0" role="region" aria-label="Scrollable daily workout minutes calendar heatmap">
+              <div class="cal-heatmap">${calCells}</div>
+            </div>
             <div class="hm-legend">
               <span>Less</span>
               <i class="cal-cell"></i><i class="cal-cell l1"></i><i class="cal-cell l2"></i><i class="cal-cell l3"></i><i class="cal-cell l4"></i>
@@ -797,7 +823,9 @@
 
     const doUpdate = () => {
       storyFrame.dataset.theme = slide.id;
+      setBrowserThemeColor(SLIDE_THEME_COLORS[slide.id] || "#007cc3");
       slideStage.innerHTML = renderSlideHtml(slide);
+      slideStage.scrollTop = 0;
       renderProgressSegments();
       slideCounter.textContent = `${currentSlideIdx + 1} / ${slides.length}`;
       prevBtn.disabled = currentSlideIdx === 0;
@@ -809,7 +837,7 @@
       if (pngBtn) {
         pngBtn.addEventListener("click", () => {
           window.downloadWrappedCard(currentReport);
-          showToast("Downloaded 1080×1920 PNG card!");
+          showToast("Preparing 1080×1920 PNG card…");
         });
       }
       slideStage.querySelectorAll(".sport-tab").forEach((tab) => {
@@ -873,8 +901,45 @@
     window.history.pushState({}, "", "/");
     wrappedView.hidden = true;
     landingView.hidden = false;
+    setBrowserThemeColor("#f5fbff");
     resetToAuth();
   });
+
+  // Mobile touch swipe navigation (left = Next, right = Prev)
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let touchIgnore = false;
+
+  slideStage.addEventListener(
+    "touchstart",
+    (e) => {
+      if (e.touches.length !== 1) return;
+      // Don't hijack horizontal scrolling inside scrollable tabs or calendar heatmap
+      const target = e.target;
+      touchIgnore = Boolean(target && target.closest && target.closest(".cal-heatmap-scroll, .sport-tabs"));
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+    },
+    { passive: true }
+  );
+
+  slideStage.addEventListener(
+    "touchend",
+    (e) => {
+      if (touchIgnore || e.changedTouches.length !== 1 || wrappedView.hidden) return;
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      const dy = e.changedTouches[0].clientY - touchStartY;
+      // Require clear horizontal swipe (>48px and more horizontal than vertical)
+      if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+        if (dx < 0) {
+          nextBtn.click();
+        } else if (currentSlideIdx > 0) {
+          prevBtn.click();
+        }
+      }
+    },
+    { passive: true }
+  );
 
   document.addEventListener("keydown", (e) => {
     if (wrappedView.hidden) return;

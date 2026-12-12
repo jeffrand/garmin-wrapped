@@ -116,10 +116,41 @@ window.downloadWrappedCard = function downloadWrappedCard(report) {
   ctx.font = "700 28px 'Plus Jakarta Sans', sans-serif";
   ctx.fillText("Created with Garmin Wrapped", 84, H - 100);
 
-  const link = document.createElement("a");
-  link.download = `garmin-wrapped-${report.year || "year"}.png`;
-  link.href = canvas.toDataURL("image/png");
-  link.click();
+  const filename = `garmin-wrapped-${report.year || "year"}.png`;
+
+  // On iOS/mobile browsers that support Web Share Level 2 with files, open native share sheet
+  // so users can save directly to Photos or share to Stories/Messages; fallback to download.
+  const triggerFallbackDownload = () => {
+    const link = document.createElement("a");
+    link.download = filename;
+    link.href = canvas.toDataURL("image/png");
+    link.click();
+  };
+
+  if (typeof canvas.toBlob === "function" && navigator.canShare && navigator.share) {
+    canvas.toBlob(async (blob) => {
+      if (!blob) {
+        triggerFallbackDownload();
+        return;
+      }
+      const file = new File([blob], filename, { type: "image/png" });
+      if (navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: `${report.athlete_name || "My"} Garmin Wrapped ${report.year || ""}`.trim(),
+          });
+          return;
+        } catch (err) {
+          if (err && err.name === "AbortError") return;
+        }
+      }
+      triggerFallbackDownload();
+    }, "image/png");
+    return;
+  }
+
+  triggerFallbackDownload();
 };
 
 function roundRect(ctx, x, y, w, h, r) {
