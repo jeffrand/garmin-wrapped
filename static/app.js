@@ -88,7 +88,15 @@
   let currentReport = null;
   let currentSlideIdx = 0;
   let selectedSportHighlightIdx = 0;
-  let unitSystem = localStorage.getItem("gw_units") === "imperial" ? "imperial" : "metric";
+  const urlUnitsParam = new URLSearchParams(window.location.search).get("units");
+  let unitSystem =
+    urlUnitsParam === "imperial"
+      ? "imperial"
+      : urlUnitsParam === "metric"
+      ? "metric"
+      : localStorage.getItem("gw_units") === "imperial"
+      ? "imperial"
+      : "metric";
   let toastTimer = null;
 
   const KM_TO_MI = 0.621371;
@@ -971,7 +979,8 @@
   async function handleShareLink() {
     if (!currentReport || !currentReport.share_id) return;
     trackClientEvent("share_link", currentReport.share_id);
-    const shareUrl = `${window.location.origin}/w/${currentReport.share_id}`;
+    const qs = isImperial() ? "?units=imperial" : "";
+    const shareUrl = `${window.location.origin}/w/${currentReport.share_id}${qs}`;
     if (navigator.share) {
       try {
         await navigator.share({
@@ -1020,6 +1029,12 @@
       }
       syncUnitsButton();
       if (currentReport) {
+        const qs = isImperial() ? "?units=imperial" : "";
+        window.history.replaceState(
+          { shareId: currentReport.share_id },
+          "",
+          `/w/${encodeURIComponent(currentReport.share_id)}${qs}`
+        );
         renderSlide("forward", false);
       }
       showToast(isImperial() ? "Switched to Imperial (mi / ft)" : "Switched to Metric (km / m)");

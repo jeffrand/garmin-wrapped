@@ -323,13 +323,22 @@ def test_og_meta_tags_and_dynamic_png_cards(tmp_path: Path):
         assert "Mercer" not in shared.text
         assert 'property="og:image:width" content="1200"' in shared.text
 
-        # Dynamic PNG endpoints return valid 1200x630 PNGs
-        for path in ("/og/default.png", f"/og/{share_id}.png"):
+        # Dynamic PNG endpoints return valid 1200x630 PNGs (both metric and imperial)
+        for path in ("/og/default.png", f"/og/{share_id}.png", f"/og/{share_id}.png?units=imperial"):
             img_resp = client.get(path)
             assert img_resp.status_code == 200
             assert img_resp.headers["content-type"] == "image/png"
             img = Image.open(io.BytesIO(img_resp.content))
             assert img.size == (1200, 630)
+
+        # Imperial share URL injects imperial OG image & mi description
+        shared_imp = client.get(
+            f"/w/{share_id}?units=imperial",
+            headers={"x-forwarded-proto": "https", "host": "wrapped.randshift.com"},
+        )
+        assert shared_imp.status_code == 200
+        assert f'property="og:image" content="https://wrapped.randshift.com/og/{share_id}.png?units=imperial"' in shared_imp.text
+        assert " mi •" in shared_imp.text
 
 
 def test_metrics_tracking_shared_only_viewers_and_admin_auth(tmp_path: Path, monkeypatch):

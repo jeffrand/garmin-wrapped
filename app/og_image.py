@@ -182,8 +182,30 @@ def render_default_og_png() -> bytes:
     return buf.getvalue()
 
 
-def render_wrapped_og_png(report: dict[str, Any]) -> bytes:
+KM_TO_MI = 0.621371
+M_TO_FT = 3.28084
+
+
+def _convert_stat_imperial(val: str) -> str:
+    """Convert metric stat strings (e.g. '4,384 km', '74,183 m') to imperial ('2,724 mi', '243,383 ft')."""
+    out = re.sub(
+        r"([\d,]+(?:\.\d+)?)\s*km\b",
+        lambda m: f"{round(float(m.group(1).replace(',', '')) * KM_TO_MI):,} mi",
+        val,
+        flags=re.IGNORECASE,
+    )
+    out = re.sub(
+        r"([\d,]+(?:\.\d+)?)\s*m\b(?!i)",
+        lambda m: f"{round(float(m.group(1).replace(',', '')) * M_TO_FT):,} ft",
+        out,
+        flags=re.IGNORECASE,
+    )
+    return out
+
+
+def render_wrapped_og_png(report: dict[str, Any], *, units: str = "metric") -> bytes:
     """Render a personalized 1200x630 Discord/Twitter/iMessage preview PNG for a Wrapped report."""
+    imperial = str(units or "metric").lower() == "imperial"
     base = _make_gradient_bg(OG_WIDTH, OG_HEIGHT, (0, 68, 124), (0, 124, 195), (0, 200, 150)).convert("RGBA")
     overlay = Image.new("RGBA", (OG_WIDTH, OG_HEIGHT), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
@@ -216,14 +238,19 @@ def render_wrapped_og_png(report: dict[str, Any]) -> bytes:
     # 4 crisp stat tiles
     stats = finale.get("headline_stats") or []
     display_stats = [
-        (_clean_text(s.get("value", "")), _clean_text(s.get("label", "")))
+        (
+            _convert_stat_imperial(_clean_text(s.get("value", ""))) if imperial else _clean_text(s.get("value", "")),
+            _clean_text(s.get("label", "")),
+        )
         for s in stats[:4]
     ]
     if not display_stats:
+        dist_km = float(intro.get("total_km", 0) or 0)
+        dist_str = f"{round(dist_km * KM_TO_MI):,} mi" if imperial else f"{round(dist_km):,} km"
         display_stats = [
             (f"{intro.get('total_activities', 0)}", "ACTIVITIES"),
             (f"{intro.get('total_hours', 0)}h", "ACTIVE TIME"),
-            (f"{intro.get('total_km', 0)} km", "DISTANCE"),
+            (dist_str, "DISTANCE"),
             (f"{finale.get('longest_streak', 0)}d", "BEST STREAK"),
         ]
 

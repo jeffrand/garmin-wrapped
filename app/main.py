@@ -273,6 +273,8 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
     async def shared_page(share_id: str, request: Request) -> HTMLResponse:
         origin = _public_origin(request)
         visitor_id, is_new = _get_or_create_visitor_id(request)
+        units = "imperial" if request.query_params.get("units", "").lower() == "imperial" else "metric"
+        units_qs = "?units=imperial" if units == "imperial" else ""
         report = _sanitize_report_name(store.get(share_id))
 
         if report:
@@ -284,13 +286,18 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
             finale = next((s for s in slides if s.get("id") == "finale"), {})
             arch = (finale.get("archetype") or {}).get("title") or "Year in Motion"
             title = f"{athlete}'s {year} Garmin Wrapped — {arch}"
+            if units == "imperial":
+                miles = round(float(intro.get("total_miles") or float(intro.get("total_km", 0) or 0) * 0.621371), 1)
+                dist_txt = f"{miles:,} mi"
+            else:
+                dist_txt = f"{intro.get('total_km', 0):,} km"
             desc = (
                 f"{intro.get('total_activities', 0)} activities • "
                 f"{intro.get('total_hours', 0)} hrs • "
-                f"{intro.get('total_km', 0):,} km • "
+                f"{dist_txt} • "
                 f"{finale.get('longest_streak', 0)}-day streak. See the full story!"
             )
-            image_url = f"{origin}/og/{share_id}.png"
+            image_url = f"{origin}/og/{share_id}.png{units_qs}"
         else:
             title = "Garmin Wrapped — Your Year in Motion"
             desc = "Turn your last 365 days of Garmin fitness data into a bright, shareable story."
@@ -300,7 +307,7 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
             _base_html(),
             title=title,
             description=desc,
-            url=f"{origin}/w/{share_id}",
+            url=f"{origin}/w/{share_id}{units_qs}",
             image_url=image_url,
             theme_color="#007CC3",
         )
@@ -320,16 +327,18 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
         )
 
     @app.get("/og/{share_id}.png", include_in_schema=False)
-    async def og_wrapped_image(share_id: str) -> Response:
-        if share_id not in og_cache:
+    async def og_wrapped_image(share_id: str, request: Request) -> Response:
+        units = "imperial" if request.query_params.get("units", "").lower() == "imperial" else "metric"
+        cache_key = f"{share_id}:{units}"
+        if cache_key not in og_cache:
             report = _sanitize_report_name(store.get(share_id))
             if not report:
                 return await og_default_image()
-            og_cache[share_id] = await asyncio.to_thread(render_wrapped_og_png, report)
+            og_cache[cache_key] = await asyncio.to_thread(render_wrapped_og_png, report, units=units)
             if len(og_cache) > 200:
                 og_cache.clear()
         return Response(
-            content=og_cache[share_id],
+            content=og_cache[cache_key],
             media_type="image/png",
             headers={"Cache-Control": "public, max-age=86400"},
         )
