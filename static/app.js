@@ -30,6 +30,7 @@
   const slideCounter = document.getElementById("slide-counter");
   const prevBtn = document.getElementById("prev-slide");
   const nextBtn = document.getElementById("next-slide");
+  const hudUnitsBtn = document.getElementById("hud-units-btn");
   const hudShareBtn = document.getElementById("hud-share-btn");
   const hudHomeBtn = document.getElementById("hud-home-btn");
   const toastEl = document.getElementById("toast");
@@ -87,7 +88,91 @@
   let currentReport = null;
   let currentSlideIdx = 0;
   let selectedSportHighlightIdx = 0;
+  let unitSystem = localStorage.getItem("gw_units") === "imperial" ? "imperial" : "metric";
   let toastTimer = null;
+
+  const KM_TO_MI = 0.621371;
+  const M_TO_FT = 3.28084;
+  const M_TO_YD = 1.09361;
+
+  function isImperial() {
+    return unitSystem === "imperial";
+  }
+
+  function syncUnitsButton() {
+    if (!hudUnitsBtn) return;
+    hudUnitsBtn.textContent = isImperial() ? "mi" : "km";
+    hudUnitsBtn.setAttribute("aria-pressed", String(isImperial()));
+    hudUnitsBtn.setAttribute(
+      "aria-label",
+      isImperial() ? "Units: Imperial (tap for Metric)" : "Units: Metric (tap for Imperial)"
+    );
+  }
+  syncUnitsButton();
+
+  function fmtDistance(km, decimals = 1) {
+    const n = Number(km) || 0;
+    if (isImperial()) {
+      const mi = n * KM_TO_MI;
+      return `${mi.toLocaleString(undefined, { maximumFractionDigits: decimals, minimumFractionDigits: decimals === 0 ? 0 : 1 })} mi`;
+    }
+    return `${n.toLocaleString(undefined, { maximumFractionDigits: decimals, minimumFractionDigits: decimals === 0 ? 0 : 1 })} km`;
+  }
+
+  function fmtElevation(meters) {
+    const n = Number(meters) || 0;
+    if (isImperial()) {
+      return `${Math.round(n * M_TO_FT).toLocaleString()} ft`;
+    }
+    return `${Math.round(n).toLocaleString()} m`;
+  }
+
+  /**
+   * Converts metric unit strings (km, m, /km, km/h, °C (°F)) to imperial when toggled.
+   * Safe to run on both newly generated and previously cached reports.
+   */
+  function convertUnitText(str, { isWaterOrRow = false } = {}) {
+    const raw = String(str ?? "");
+    if (!isImperial()) return raw;
+
+    // Pace: "4:52 /km" -> "7:50 /mi"
+    let out = raw.replace(/(\d+):(\d{2})\s*\/km/gi, (_, m, s) => {
+      const totalSec = (Number(m) * 60 + Number(s)) / KM_TO_MI;
+      const pm = Math.floor(totalSec / 60);
+      const ps = Math.round(totalSec % 60);
+      return ps === 60 ? `${pm + 1}:00 /mi` : `${pm}:${String(ps).padStart(2, "0")} /mi`;
+    });
+
+    // Speed: "32.3 km/h" -> "20.1 mph"
+    out = out.replace(/([\d,]+(?:\.\d+)?)\s*km\/h/gi, (_, num) => {
+      const v = parseFloat(num.replace(/,/g, "")) * KM_TO_MI;
+      return `${v.toFixed(1)} mph`;
+    });
+
+    // Distance in km: "73.6 km" -> "45.7 mi"
+    out = out.replace(/([\d,]+(?:\.\d+)?)\s*km\b/gi, (_, num) => {
+      const hasDec = num.includes(".");
+      const v = parseFloat(num.replace(/,/g, "")) * KM_TO_MI;
+      return `${v.toLocaleString(undefined, { maximumFractionDigits: hasDec ? 1 : 0 })} mi`;
+    });
+
+    // Distance/elevation in meters: "1,261 m" -> "4,137 ft" (or "yd" for swim/row)
+    out = out.replace(/([\d,]+(?:\.\d+)?)\s*m\b(?!in|i\b|ph)/gi, (_, num) => {
+      const val = parseFloat(num.replace(/,/g, ""));
+      if (isWaterOrRow) {
+        return `${Math.round(val * M_TO_YD).toLocaleString()} yd`;
+      }
+      return `${Math.round(val * M_TO_FT).toLocaleString()} ft`;
+    });
+
+    // Temperature: "1.5°C (35°F)" -> "35°F (1.5°C)"
+    out = out.replace(/(-?\d+(?:\.\d+)?°C)\s*\((-?\d+(?:\.\d+)?°F)\)/g, "$2 ($1)");
+
+    return out;
+  }
+
+  window.convertGarminUnitText = convertUnitText;
+  window.getGarminUnitSystem = () => unitSystem;
 
   // ---------- Helpers ----------
   function trackClientEvent(eventType, shareId = null) {
@@ -423,7 +508,13 @@
 
   function renderSlideHtml(slide) {
     switch (slide.id) {
-      case "intro":
+      case "intro": {
+        const primaryDist = isImperial()
+          ? `${Number(slide.total_miles ?? slide.total_km * KM_TO_MI).toLocaleString(undefined, { maximumFractionDigits: 1 })} mi`
+          : `${Number(slide.total_km).toLocaleString()} km`;
+        const secondaryDist = isImperial()
+          ? `${Number(slide.total_km).toLocaleString()} km`
+          : `${Number(slide.total_miles ?? slide.total_km * KM_TO_MI).toLocaleString(undefined, { maximumFractionDigits: 1 })} miles`;
         return `
           <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
           <h1 class="slide-title">${escapeHtml(slide.athlete_name)},<br>${escapeHtml(slide.title)}</h1>
@@ -434,13 +525,14 @@
               <div class="tile-label">Active Time</div>
             </div>
             <div class="glass-tile">
-              <div class="tile-val">${Number(slide.total_km).toLocaleString()} km</div>
-              <div class="tile-label">${Number(slide.total_miles).toLocaleString()} miles</div>
+              <div class="tile-val">${escapeHtml(primaryDist)}</div>
+              <div class="tile-label">${escapeHtml(secondaryDist)}</div>
             </div>
           </div>
           <div class="callout-banner">🗺️ ${escapeHtml(slide.comparison)}</div>
           <div class="swipe-hint">← Swipe or tap Next to explore →</div>
         `;
+      }
 
       case "sport_dna": {
         const arch = slide.archetype || {};
@@ -471,7 +563,7 @@
             (it) => `
             <div class="glass-tile">
               <div class="tile-label">${escapeHtml(it.emoji)} ${escapeHtml(it.label)}</div>
-              <div class="tile-val">${escapeHtml(it.value)}</div>
+              <div class="tile-val">${escapeHtml(convertUnitText(it.value))}</div>
               <div class="tile-sub">${escapeHtml(it.sub)}</div>
             </div>`
           )
@@ -479,7 +571,7 @@
         return `
           <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
           <h1 class="slide-title">${escapeHtml(slide.title)}</h1>
-          <div class="callout-banner">⛰️ Total climb: ${Number(slide.total_elevation_m).toLocaleString()} m — ${escapeHtml(slide.elevation_comparison)}</div>
+          <div class="callout-banner">⛰️ Total climb: ${escapeHtml(fmtElevation(slide.total_elevation_m))} — ${escapeHtml(convertUnitText(slide.elevation_comparison))}</div>
           <div class="glass-grid">${tiles}</div>
         `;
       }
@@ -556,6 +648,7 @@
         const sports = slide.sports || [];
         const safeIdx = Math.min(selectedSportHighlightIdx, Math.max(0, sports.length - 1));
         const active = sports[safeIdx] || sports[0];
+        const isWaterOrRow = active && (active.key === "swimming" || active.key === "rowing");
         const tabs = sports
           .map(
             (s, i) => `
@@ -569,8 +662,8 @@
             (h) => `
             <div class="glass-tile">
               <div class="tile-label">${escapeHtml(h.label)}</div>
-              <div class="tile-val">${escapeHtml(h.value)}</div>
-              <div class="tile-sub">${escapeHtml(h.sub)}</div>
+              <div class="tile-val">${escapeHtml(convertUnitText(h.value, { isWaterOrRow }))}</div>
+              <div class="tile-sub">${escapeHtml(convertUnitText(h.sub, { isWaterOrRow }))}</div>
             </div>`
           )
           .join("");
@@ -592,7 +685,7 @@
                 .map((s) => {
                   const distBadge =
                     s.distance_from_home_km != null && s.distance_from_home_km > 0
-                      ? `<span class="away-dist">✈️ ${Number(s.distance_from_home_km).toLocaleString()} km away</span>`
+                      ? `<span class="away-dist">✈️ ${escapeHtml(fmtDistance(s.distance_from_home_km, 0))} away</span>`
                       : `<span class="away-dist">${escapeHtml(s.count)}×</span>`;
                   return `
                     <div class="away-item">
@@ -611,7 +704,7 @@
           : `<div class="callout-banner">🏡 Every GPS workout was logged right on your home turf!</div>`;
 
         const farthestBanner = farthest && farthest.distance_from_home_km
-          ? `<div class="callout-banner">🌍 Farthest from home: <strong>${escapeHtml(farthest.name)}</strong> (${Number(farthest.distance_from_home_km).toLocaleString()} km away)</div>`
+          ? `<div class="callout-banner">🌍 Farthest from home: <strong>${escapeHtml(farthest.name)}</strong> (${escapeHtml(fmtDistance(farthest.distance_from_home_km, 0))} away)</div>`
           : "";
 
         return `
@@ -623,7 +716,7 @@
               <span>${escapeHtml(home.pct)}% OF GPS WORKOUTS</span>
             </div>
             <div class="home-turf-name">${escapeHtml(home.name)}</div>
-            <div style="font-size:0.84rem;opacity:0.92">${escapeHtml(home.count)} sessions • ${Number(home.km).toLocaleString()} km logged</div>
+            <div style="font-size:0.84rem;opacity:0.92">${escapeHtml(home.count)} sessions • ${escapeHtml(fmtDistance(home.km, 1))} logged</div>
           </div>
           ${farthestBanner}
           ${away.length ? `<div style="font-size:0.74rem;font-weight:800;letter-spacing:0.08em;opacity:0.88">✈️ VACATION &amp; AWAY ADVENTURES</div>` : ""}
@@ -769,7 +862,7 @@
             <div class="award-card">
               <div class="award-emoji">${escapeHtml(a.emoji)}</div>
               <div>
-                <strong>${escapeHtml(a.badge)} — ${escapeHtml(a.stat)}</strong>
+                <strong>${escapeHtml(a.badge)} — ${escapeHtml(convertUnitText(a.stat))}</strong>
                 <span>${escapeHtml(a.detail)}</span>
               </div>
             </div>`
@@ -789,10 +882,16 @@
             const sign = d != null && d > 0 ? "+" : "";
             const upCls = d != null && d >= 0 ? "delta-pill up" : "delta-pill";
             const badge = d != null ? `<span class="${upCls}">${sign}${d}% vs ${escapeHtml(slide.prev_year)}</span>` : "";
+            let displayVal = `${Number(m.curr).toLocaleString()} ${m.unit}`.trim();
+            if (isImperial() && m.unit === "km") {
+              displayVal = fmtDistance(m.curr, 1);
+            } else if (isImperial() && m.unit === "m") {
+              displayVal = fmtElevation(m.curr);
+            }
             return `
               <div class="glass-tile">
                 <div class="tile-label">${escapeHtml(m.label)}</div>
-                <div class="tile-val">${Number(m.curr).toLocaleString()} ${escapeHtml(m.unit)}</div>
+                <div class="tile-val">${escapeHtml(displayVal)}</div>
                 ${badge}
               </div>`;
           })
@@ -808,7 +907,7 @@
       case "finale": {
         const arch = slide.archetype || {};
         const stats = (slide.headline_stats || [])
-          .map((s) => `<div><strong>${escapeHtml(s.value)}</strong><span>${escapeHtml(s.label)}</span></div>`)
+          .map((s) => `<div><strong>${escapeHtml(convertUnitText(s.value))}</strong><span>${escapeHtml(s.label)}</span></div>`)
           .join("");
         return `
           <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
@@ -910,6 +1009,22 @@
       renderSlide("forward", true);
     }
   });
+
+  if (hudUnitsBtn) {
+    hudUnitsBtn.addEventListener("click", () => {
+      unitSystem = isImperial() ? "metric" : "imperial";
+      try {
+        localStorage.setItem("gw_units", unitSystem);
+      } catch {
+        // ignore private browsing storage errors
+      }
+      syncUnitsButton();
+      if (currentReport) {
+        renderSlide("forward", false);
+      }
+      showToast(isImperial() ? "Switched to Imperial (mi / ft)" : "Switched to Metric (km / m)");
+    });
+  }
 
   hudShareBtn.addEventListener("click", handleShareLink);
   hudHomeBtn.addEventListener("click", () => {

@@ -79,7 +79,10 @@ window.downloadWrappedCard = function downloadWrappedCard(report) {
 
     ctx.fillStyle = "#FFFFFF";
     ctx.font = "900 66px 'Outfit', sans-serif";
-    ctx.fillText(st.value, x + 34, y + 154);
+    const displayVal = typeof window.convertGarminUnitText === "function"
+      ? window.convertGarminUnitText(st.value)
+      : st.value;
+    ctx.fillText(displayVal, x + 34, y + 154);
   });
 
   // Top Sport Wide Banner
