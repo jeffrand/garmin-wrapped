@@ -288,6 +288,59 @@ class WrappedStore:
             ).fetchall()
             recent_events = [dict(r) for r in recent_rows]
 
+            # Every created Wrapped link (newest first) with view/share counts
+            all_rep_rows = conn.execute(
+                """
+                SELECT
+                    w.share_id,
+                    w.year,
+                    w.is_demo,
+                    w.created_at,
+                    w.payload_json,
+                    COALESCE(ev.views, 0) AS views,
+                    COALESCE(ev.shares, 0) AS shares
+                FROM wrapped_reports w
+                LEFT JOIN (
+                    SELECT
+                        share_id,
+                        SUM(CASE WHEN event_type = 'shared_view' THEN 1 ELSE 0 END) AS views,
+                        SUM(CASE WHEN event_type IN ('share_link', 'share_png') THEN 1 ELSE 0 END) AS shares
+                    FROM analytics_events
+                    WHERE share_id IS NOT NULL AND share_id != ''
+                    GROUP BY share_id
+                ) ev ON ev.share_id = w.share_id
+                ORDER BY w.created_at DESC
+                LIMIT 200
+                """
+            ).fetchall()
+
+            all_reports = []
+            for r in all_rep_rows:
+                try:
+                    from app.analyzer import refresh_report_archetype
+
+                    payload = refresh_report_archetype(json.loads(r["payload_json"]))
+                except Exception:
+                    payload = {}
+                slides = payload.get("slides") or []
+                intro = next((s for s in slides if isinstance(s, dict) and s.get("id") == "intro"), {})
+                finale = next((s for s in slides if isinstance(s, dict) and s.get("id") == "finale"), {})
+                raw_name = str(payload.get("athlete_name") or "Garmin Athlete").strip()
+                first_name = "Garmin Athlete" if raw_name.lower() == "garmin athlete" else raw_name.split()[0]
+                all_reports.append(
+                    {
+                        "share_id": r["share_id"],
+                        "year": r["year"],
+                        "is_demo": bool(r["is_demo"]),
+                        "created_at": r["created_at"],
+                        "athlete_name": first_name,
+                        "archetype": (finale.get("archetype") or {}).get("title") or "",
+                        "activities": intro.get("total_activities", 0),
+                        "views": r["views"],
+                        "shares": r["shares"],
+                    }
+                )
+
         return {
             "overview": {
                 "unique_visitors": unique_visitors,
@@ -306,6 +359,7 @@ class WrappedStore:
             "events_by_type": events_by_type,
             "locations": locations,
             "top_shared_links": top_shared_links,
+            "all_reports": all_reports,
             "referrers": referrers,
             "recent_events": recent_events,
         }

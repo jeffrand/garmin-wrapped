@@ -15,6 +15,7 @@ def render_metrics_html(metrics: dict[str, Any]) -> str:
     events_by_type = metrics.get("events_by_type") or {}
     locations = metrics.get("locations") or []
     top_links = metrics.get("top_shared_links") or []
+    all_reports = metrics.get("all_reports") or []
     referrers = metrics.get("referrers") or []
     recent = metrics.get("recent_events") or []
 
@@ -47,6 +48,20 @@ def render_metrics_html(metrics: dict[str, Any]) -> str:
         </tr>"""
         for r in top_links
     ) or '<tr><td colspan="4" class="muted">No shared links viewed yet</td></tr>'
+
+    all_rep_rows = "".join(
+        f"""<tr>
+            <td><a href="/w/{_esc(r.get('share_id'))}" target="_blank">/w/{_esc(r.get('share_id'))}</a></td>
+            <td><span class="tag">{'DEMO' if r.get('is_demo') else 'LIVE'}</span></td>
+            <td>{_esc(r.get('athlete_name'))}</td>
+            <td>{_esc(r.get('archetype') or '—')}</td>
+            <td>{_esc(r.get('activities', 0))}</td>
+            <td><strong>{_esc(r.get('views', 0))}</strong></td>
+            <td>{_esc(r.get('shares', 0))}</td>
+            <td class="mono">{_esc(str(r.get('created_at', ''))[:19].replace('T', ' '))}</td>
+        </tr>"""
+        for r in all_reports
+    ) or '<tr><td colspan="8" class="muted">No Wrapped links created yet</td></tr>'
 
     ref_rows = "".join(
         f"""<tr>
@@ -225,6 +240,14 @@ def render_metrics_html(metrics: dict[str, Any]) -> str:
         </table>
       </section>
     </div>
+
+    <section class="panel">
+      <h2>🗂️ All Created Wrappeds ({len(all_reports)})</h2>
+      <table>
+        <thead><tr><th>Link</th><th>Type</th><th>Athlete</th><th>Archetype</th><th>Activities</th><th>Views</th><th>Shares</th><th>Created (UTC)</th></tr></thead>
+        <tbody>{all_rep_rows}</tbody>
+      </table>
+    </section>
 
     <section class="panel">
       <h2>📤 Most Viewed Shared Wrappeds</h2>

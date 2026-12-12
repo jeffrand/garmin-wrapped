@@ -37,7 +37,7 @@ def test_ephemeral_vault_ttl_expiration():
     assert vault.pop("expiring") is None
 
 
-def test_demo_wrapped_has_all_14_adaptive_slides():
+def test_demo_wrapped_has_all_17_adaptive_slides():
     report = build_demo_wrapped()
     slide_ids = [s["id"] for s in report["slides"]]
     assert slide_ids == [
@@ -50,13 +50,16 @@ def test_demo_wrapped_has_all_14_adaptive_slides():
         "heatmaps",
         "streaks",
         "steps",
+        "hr_zones",
+        "pace_zones",
+        "power_zones",
         "recovery",
         "readiness",
         "quirky_awards",
         "yoy",
         "finale",
     ]
-    assert report["slide_count"] == 14
+    assert report["slide_count"] == 17
 
     by_id = {s["id"]: s for s in report["slides"]}
     # 1. Sleep score graph series
@@ -80,6 +83,59 @@ def test_demo_wrapped_has_all_14_adaptive_slides():
     assert loc["places_explored"] >= 2
     assert len(loc["away_spots"]) >= 1
     assert "startLatitude" not in str(loc)
+    # 6. Time-in-Zones slides (HR, Running Pace, Power)
+    assert len(by_id["hr_zones"]["zones"]) == 5
+    assert len(by_id["pace_zones"]["zones"]) == 5
+    assert len(by_id["power_zones"]["zones"]) == 5
+    # 7. Demo athlete swims + bikes + runs -> Triple Threat (with stored archetype_signals)
+    assert "archetype_signals" in report
+    assert by_id["sport_dna"]["archetype"]["title"] == "Triple Threat"
+
+
+def test_dynamic_archetypes_and_on_the_fly_recomputation():
+    from app.analyzer import compute_archetype_from_signals, refresh_report_archetype
+
+    # Long-Haul Runner (16 runs of 6+ miles)
+    arch_lr = compute_archetype_from_signals(
+        {"sport_family_counts": {"running": 30}, "total_activities": 30, "long_runs_6mi": 16, "total_runs": 30}
+    )
+    assert arch_lr["title"] == "Long-Haul Runner"
+
+    # Triple Threat (Swim + Bike + Run + Rowing/Strength mixed in)
+    arch_tri = compute_archetype_from_signals(
+        {
+            "sport_family_counts": {"running": 40, "biking": 30, "swimming": 18, "rowing": 10, "strength": 12},
+            "total_activities": 110,
+        }
+    )
+    assert arch_tri["title"] == "Triple Threat"
+
+    # True Hybrid Athlete (4+ balanced sports, none > 40%)
+    arch_hyb = compute_archetype_from_signals(
+        {
+            "sport_family_counts": {"running": 20, "strength": 20, "rowing": 20, "hiking": 20},
+            "total_activities": 80,
+        }
+    )
+    assert arch_hyb["title"] == "True Hybrid Athlete"
+
+    # On-the-fly recomputation overwrites stale stored archetype without re-syncing
+    stale_report = {
+        "athlete_name": "Sam",
+        "archetype_signals": {
+            "sport_family_counts": {"running": 25},
+            "total_activities": 25,
+            "long_runs_6mi": 18,
+            "total_runs": 25,
+        },
+        "slides": [
+            {"id": "sport_dna", "title": "Old Hybrid Machine", "archetype": {"title": "Old Hybrid Machine"}},
+            {"id": "finale", "archetype": {"title": "Old Hybrid Machine"}},
+        ],
+    }
+    refreshed = refresh_report_archetype(stale_report)
+    assert refreshed["slides"][0]["archetype"]["title"] == "Long-Haul Runner"
+    assert refreshed["slides"][1]["archetype"]["title"] == "Long-Haul Runner"
 
 
 def test_farthest_location_enriches_state_or_country():
@@ -189,7 +245,7 @@ def test_demo_endpoint_and_shareable_url(tmp_path: Path):
         payload = wrapped.json()
         assert payload["is_demo"] is True
         assert payload["share_id"] == wrapped_id
-        assert len(payload["slides"]) == 14
+        assert len(payload["slides"]) == 17
 
         # Shareable page serves HTML shell
         page = client.get(f"/w/{wrapped_id}")
@@ -474,9 +530,12 @@ def test_metrics_tracking_shared_only_viewers_and_admin_auth(tmp_path: Path, mon
         refs = {r["referrer_host"] for r in m["referrers"]}
         assert "discord.com" in refs
 
-        # HTML dashboard renders cleanly
+        # HTML dashboard renders cleanly including All Created Wrappeds table
+        assert len(m["all_reports"]) >= 2
+        assert any(r["share_id"] == share_id for r in m["all_reports"])
         html_res = client.get("/admin/metrics?token=top-secret-token")
         assert html_res.status_code == 200
         assert "Shared-Only Viewers" in html_res.text
+        assert "All Created Wrappeds" in html_res.text
         assert "Denver, Colorado, US" in html_res.text
 

@@ -124,60 +124,388 @@ def _elevation_comparison(total_elev_m: float) -> str:
     return f"{total_elev_m:,.0f} m of vertical grit"
 
 
-def _compute_archetype(
-    top_sport_key: str,
-    unique_sports: int,
-    early_ratio: float,
-    night_ratio: float,
-    total_elev_m: float,
-    total_hours: float,
-) -> dict[str, str]:
-    if total_elev_m >= 18000:
+def compute_archetype_from_signals(signals: dict[str, Any]) -> dict[str, str]:
+    """Derive Athlete Archetype dynamically from compact aggregate signals.
+
+    Because this runs purely on lightweight numeric signals (never raw Garmin data),
+    we can tune or add categories on the fly without re-syncing from Garmin.
+    """
+    fam_counts: dict[str, int] = dict(signals.get("sport_family_counts") or {})
+    total_activities = max(int(signals.get("total_activities") or sum(fam_counts.values()) or 0), 1)
+    total_elev_m = float(signals.get("total_elev_m") or 0.0)
+    outdoor_count = max(int(signals.get("outdoor_count") or 0), 1)
+    avg_outdoor_elev = total_elev_m / outdoor_count
+
+    long_runs_6mi = int(signals.get("long_runs_6mi") or 0)
+    total_runs = int(signals.get("total_runs") or fam_counts.get("running") or 0)
+
+    early_ratio = float(signals.get("early_ratio") or 0.0)
+    night_ratio = float(signals.get("night_ratio") or 0.0)
+    longest_streak = int(signals.get("longest_streak") or 0)
+    places_explored = int(signals.get("places_explored") or 0)
+    max_away_km = float(signals.get("max_away_km") or 0.0)
+
+    swim_c = fam_counts.get("swimming", 0)
+    bike_c = fam_counts.get("biking", 0)
+    run_c = fam_counts.get("running", 0)
+    row_c = fam_counts.get("rowing", 0)
+    strength_hiit_c = fam_counts.get("strength", 0) + fam_counts.get("hiit", 0)
+
+    sorted_fams = sorted(fam_counts.items(), key=lambda kv: kv[1], reverse=True)
+    top_fam = sorted_fams[0][0] if sorted_fams else "other"
+    top_fam_share = (sorted_fams[0][1] / total_activities) if sorted_fams else 0.0
+    distinct_fams = sum(1 for _, c in fam_counts.items() if c >= 2)
+
+    # 1. Triple Threat (Triathlete: Swim + Bike + Run)
+    if swim_c >= 3 and bike_c >= 3 and run_c >= 3 and (swim_c + bike_c + run_c) / total_activities >= 0.50:
+        return {
+            "title": "Triple Threat",
+            "emoji": "🏊🚴🏃",
+            "tagline": "Water, wheels, and pavement — you're built for all three.",
+        }
+
+    # 2. Vertical Hunter (high total climb AND genuinely mountainous sessions)
+    if total_elev_m >= 18000 and avg_outdoor_elev >= 150:
         return {
             "title": "Vertical Hunter",
             "emoji": "🏔️",
             "tagline": "Flat routes bore you. If there's a ridge, you're climbing it.",
         }
-    if unique_sports >= 5:
+
+    # 3. Long-Haul Runner (lots of 6+ mile / 9.65+ km runs)
+    if long_runs_6mi >= 15 or (long_runs_6mi >= 8 and total_runs > 0 and (long_runs_6mi / total_runs) >= 0.40):
         return {
-            "title": "Hybrid Machine",
-            "emoji": "⚡",
-            "tagline": "Roads, weights, trails, water — your watch never knows what's next.",
+            "title": "Long-Haul Runner",
+            "emoji": "🏃",
+            "tagline": "Anything under 6 miles is just your warm-up.",
         }
-    if early_ratio >= 0.45:
+
+    # 4. Erg & Oar Machine (Rowing specialist)
+    if top_fam == "rowing" or row_c >= 25:
         return {
-            "title": "Dawn Patrol Legend",
-            "emoji": "🌅",
-            "tagline": "You're logging miles before most people hit snooze.",
+            "title": "Erg & Oar Machine",
+            "emoji": "🚣",
+            "tagline": "Stroke by stroke, meter by meter — pure flywheel grit.",
         }
-    if night_ratio >= 0.35:
+
+    # 5. Water Engine (Swimming specialist)
+    if top_fam == "swimming" or swim_c >= 25:
         return {
-            "title": "After-Hours Mover",
-            "emoji": "🌙",
-            "tagline": "While the city winds down, your heart rate ramps up.",
+            "title": "Water Engine",
+            "emoji": "🏊",
+            "tagline": "More comfortable chasing the black line than dry land.",
         }
-    if "cycling" in top_sport_key or "biking" in top_sport_key:
+
+    # 6. Iron & Sweat (Strength / HIIT focus)
+    if strength_hiit_c / total_activities >= 0.40:
+        return {
+            "title": "Iron & Sweat",
+            "emoji": "🏋️",
+            "tagline": "Heavy lifts, high output, zero shortcuts.",
+        }
+
+    # 7. Cadence Captain (Cycling focus)
+    if top_fam == "biking" and bike_c / total_activities >= 0.35:
         return {
             "title": "Cadence Captain",
             "emoji": "🚴",
             "tagline": "Two wheels, big watts, and endless horizon ahead.",
         }
-    if "running" in top_sport_key:
+
+    # 8. Streak Machine (30+ day unbroken streak)
+    if longest_streak >= 30:
+        return {
+            "title": "Streak Machine",
+            "emoji": "🔥",
+            "tagline": "Rest days are optional — consistency is your superpower.",
+        }
+
+    # 9. Jet-Set Athlete (frequent traveler)
+    if places_explored >= 4 and max_away_km >= 500:
+        return {
+            "title": "Jet-Set Athlete",
+            "emoji": "✈️",
+            "tagline": "Passport stamped, running shoes always packed.",
+        }
+
+    # 10. Dawn Patrol Legend
+    if early_ratio >= 0.50:
+        return {
+            "title": "Dawn Patrol Legend",
+            "emoji": "🌅",
+            "tagline": "You're logging miles before most people hit snooze.",
+        }
+
+    # 11. After-Hours Mover
+    if night_ratio >= 0.40:
+        return {
+            "title": "After-Hours Mover",
+            "emoji": "🌙",
+            "tagline": "While the city winds down, your heart rate ramps up.",
+        }
+
+    # 12. True Hybrid Athlete (4+ sport families, balanced — no single sport > 40%)
+    if distinct_fams >= 4 and top_fam_share <= 0.40:
+        return {
+            "title": "True Hybrid Athlete",
+            "emoji": "⚡",
+            "tagline": "No weak links — you train evenly across every discipline.",
+        }
+
+    # 13. Endurance Engine (Running primary)
+    if top_fam == "running":
         return {
             "title": "Endurance Engine",
             "emoji": "🏃",
             "tagline": "Consistent cadence, relentless stride, unstoppable year.",
         }
-    if total_hours >= 200:
-        return {
-            "title": "Relentless Finisher",
-            "emoji": "🔥",
-            "tagline": "200+ hours of pure commitment — your Garmin earned its stripes.",
-        }
+
+    # 14. All-Season Explorer (fallback)
     return {
         "title": "All-Season Explorer",
         "emoji": "🧭",
         "tagline": "Showing up week after week and making every session count.",
+    }
+
+
+def refresh_report_archetype(report: dict[str, Any]) -> dict[str, Any]:
+    """Recompute Athlete Archetype on read from stored signals (or legacy slide data)."""
+    signals = report.get("archetype_signals")
+    if not isinstance(signals, dict):
+        # Backfill signals from legacy saved reports so older /w/<id> links also benefit
+        slides = {s.get("id"): s for s in (report.get("slides") or []) if isinstance(s, dict)}
+        intro = slides.get("intro") or {}
+        dna = slides.get("sport_dna") or {}
+        prs = slides.get("prs") or {}
+        rhythm = slides.get("rhythm") or {}
+        streaks = slides.get("streaks") or {}
+        locs = slides.get("locations") or {}
+
+        fam_counts: Counter[str] = Counter()
+        for item in dna.get("breakdown") or []:
+            fam_key, _, _ = _sport_family(str(item.get("key") or "other"))
+            fam_counts[fam_key] += int(item.get("count") or 0)
+
+        tod = rhythm.get("time_of_day") or {}
+        total_act = max(int(intro.get("total_activities") or sum(fam_counts.values()) or 0), 1)
+        outdoor_c = fam_counts.get("running", 0) + fam_counts.get("biking", 0) + fam_counts.get("hiking", 0)
+        farthest = locs.get("farthest_spot") or {}
+        signals = {
+            "sport_family_counts": dict(fam_counts),
+            "total_activities": total_act,
+            "total_elev_m": float(prs.get("total_elevation_m") or 0),
+            "outdoor_count": max(outdoor_c, 1),
+            "long_runs_6mi": 0,
+            "total_runs": fam_counts.get("running", 0),
+            "early_ratio": float(tod.get("morning") or 0) / total_act,
+            "night_ratio": (float(tod.get("evening") or 0) + float(tod.get("night") or 0)) / total_act,
+            "longest_streak": int(streaks.get("longest_streak") or 0),
+            "places_explored": int(locs.get("places_explored") or 0),
+            "max_away_km": float(farthest.get("distance_from_home_km") or 0),
+            "total_hours": float(intro.get("total_hours") or 0),
+        }
+
+    fresh_arch = compute_archetype_from_signals(signals)
+    for slide in report.get("slides") or []:
+        if not isinstance(slide, dict):
+            continue
+        if slide.get("id") == "sport_dna":
+            slide["title"] = fresh_arch["title"]
+            slide["archetype"] = fresh_arch
+        elif slide.get("id") == "finale":
+            slide["archetype"] = fresh_arch
+    return report
+
+
+def _build_hr_zones_slide(activities: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Aggregate time spent in Garmin Heart Rate Zones 1-5."""
+    zone_secs = [0.0] * 5
+    has_native = False
+
+    for act in activities:
+        z_vals = [float(act.get(f"hrTimeInZone_{i}") or 0.0) for i in range(1, 6)]
+        if sum(z_vals) > 0:
+            has_native = True
+            for i in range(5):
+                zone_secs[i] += z_vals[i]
+
+    # Fallback: if no native hrTimeInZone fields exist, estimate from activity averageHR
+    if not has_native:
+        max_seen_hr = max((int(a.get("maxHR") or 0) for a in activities), default=0)
+        est_max = max(max_seen_hr, 185) if max_seen_hr > 120 else 185
+        for act in activities:
+            avg_hr = float(act.get("averageHR") or 0.0)
+            dur = float(act.get("duration") or 0.0)
+            if avg_hr <= 40 or dur <= 0:
+                continue
+            pct = avg_hr / est_max
+            idx = 0 if pct < 0.60 else 1 if pct < 0.70 else 2 if pct < 0.80 else 3 if pct < 0.90 else 4
+            zone_secs[idx] += dur
+
+    total_secs = sum(zone_secs)
+    if total_secs < 300:  # Need at least 5 mins of HR data
+        return None
+
+    meta = [
+        ("Z1", "Warm-Up & Recovery", "#94A3B8"),
+        ("Z2", "Easy Aerobic Base", "#38BDF8"),
+        ("Z3", "Tempo & Aerobic", "#34D399"),
+        ("Z4", "Lactate Threshold", "#FBBF24"),
+        ("Z5", "Peak VO2 / Max", "#FB7185"),
+    ]
+    zones = []
+    for i, (code, name, color) in enumerate(meta):
+        hrs = round(zone_secs[i] / 3600.0, 1)
+        pct = int(round((zone_secs[i] / total_secs) * 100))
+        zones.append({"zone": code, "name": name, "color": color, "hours": hrs, "pct": pct})
+
+    dominant = max(zones, key=lambda z: z["pct"])
+    easy_pct = zones[0]["pct"] + zones[1]["pct"]
+    hard_pct = zones[3]["pct"] + zones[4]["pct"]
+    if easy_pct >= 65:
+        insight = f"Classic endurance engine: {easy_pct}% of your heart-rate time was spent building aerobic base (Z1–Z2)."
+    elif hard_pct >= 35:
+        insight = f"High-octane year: {hard_pct}% of your time was in Threshold & Max zones (Z4–Z5)."
+    else:
+        insight = f"Balanced motor: your biggest share ({dominant['pct']}%) was in {dominant['zone']} ({dominant['name']})."
+
+    return {
+        "id": "hr_zones",
+        "kicker": "HEART RATE ZONES",
+        "title": f"Most Time in {dominant['zone']} — {dominant['name']}",
+        "total_hours": round(total_secs / 3600.0, 1),
+        "source": "garmin_zones" if has_native else "estimated_hr",
+        "zones": zones,
+        "insight": insight,
+    }
+
+
+def _build_pace_zones_slide(activities: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Aggregate running time & distance across 5 intuitive Running Pace Zones."""
+    # Speed thresholds in m/s corresponding to /mi & /km bands:
+    # Z1 Easy: > 10:00/mi (> 6:13/km) => < 2.682 m/s
+    # Z2 Base: 8:30-10:00/mi (5:17-6:13/km) => 2.682 - 3.155 m/s
+    # Z3 Tempo: 7:30-8:30/mi (4:40-5:17/km) => 3.155 - 3.576 m/s
+    # Z4 Threshold: 6:30-7:30/mi (4:02-4:40/km) => 3.576 - 4.126 m/s
+    # Z5 Speed: < 6:30/mi (< 4:02/km) => >= 4.126 m/s
+    zone_secs = [0.0] * 5
+    zone_km = [0.0] * 5
+    run_count = 0
+
+    for act in activities:
+        atype = ((act.get("activityType") or {}).get("typeKey") or act.get("typeKey") or "").lower()
+        if "running" not in atype:
+            continue
+        spd = float(act.get("averageSpeed") or 0.0)
+        dur = float(act.get("duration") or 0.0)
+        dist = float(act.get("distance") or 0.0)
+        if spd <= 0.5 or dur <= 60:
+            continue
+        run_count += 1
+        if spd < 2.682:
+            idx = 0
+        elif spd < 3.155:
+            idx = 1
+        elif spd < 3.576:
+            idx = 2
+        elif spd < 4.126:
+            idx = 3
+        else:
+            idx = 4
+        zone_secs[idx] += dur
+        zone_km[idx] += dist / 1000.0
+
+    total_secs = sum(zone_secs)
+    if run_count < 3 or total_secs < 600:
+        return None
+
+    meta = [
+        ("Z1", "Easy / Recovery", "> 6:13 /km", "> 10:00 /mi", "#94A3B8"),
+        ("Z2", "Aerobic Base", "5:17–6:13 /km", "8:30–10:00 /mi", "#38BDF8"),
+        ("Z3", "Steady / Tempo", "4:40–5:17 /km", "7:30–8:30 /mi", "#34D399"),
+        ("Z4", "Threshold", "4:02–4:40 /km", "6:30–7:30 /mi", "#FBBF24"),
+        ("Z5", "Speed / Race", "< 4:02 /km", "< 6:30 /mi", "#FB7185"),
+    ]
+    zones = []
+    for i, (code, name, range_km, range_mi, color) in enumerate(meta):
+        hrs = round(zone_secs[i] / 3600.0, 1)
+        pct = int(round((zone_secs[i] / total_secs) * 100))
+        zones.append(
+            {
+                "zone": code,
+                "name": name,
+                "range_metric": range_km,
+                "range_imperial": range_mi,
+                "color": color,
+                "hours": hrs,
+                "km": round(zone_km[i], 1),
+                "pct": pct,
+            }
+        )
+
+    dominant = max(zones, key=lambda z: z["pct"])
+    return {
+        "id": "pace_zones",
+        "kicker": "RUNNING PACE ZONES",
+        "title": f"Cruising Pace: {dominant['name']}",
+        "total_hours": round(total_secs / 3600.0, 1),
+        "run_count": run_count,
+        "zones": zones,
+        "insight": f"Across {run_count} runs, {dominant['pct']}% of your running time was in {dominant['zone']} ({dominant['name']}).",
+    }
+
+
+def _build_power_zones_slide(activities: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Aggregate time spent in Garmin Power Zones (Cycling & Running Power)."""
+    zone_secs = [0.0] * 5
+    power_activities = 0
+
+    for act in activities:
+        z1 = float(act.get("powerTimeInZone_1") or 0.0)
+        z2 = float(act.get("powerTimeInZone_2") or 0.0)
+        z3 = float(act.get("powerTimeInZone_3") or 0.0)
+        z4 = float(act.get("powerTimeInZone_4") or 0.0)
+        z5 = (
+            float(act.get("powerTimeInZone_5") or 0.0)
+            + float(act.get("powerTimeInZone_6") or 0.0)
+            + float(act.get("powerTimeInZone_7") or 0.0)
+        )
+        s = z1 + z2 + z3 + z4 + z5
+        if s > 0:
+            power_activities += 1
+            zone_secs[0] += z1
+            zone_secs[1] += z2
+            zone_secs[2] += z3
+            zone_secs[3] += z4
+            zone_secs[4] += z5
+
+    total_secs = sum(zone_secs)
+    if total_secs < 300:
+        return None
+
+    meta = [
+        ("Z1", "Active Recovery", "#94A3B8"),
+        ("Z2", "Endurance", "#38BDF8"),
+        ("Z3", "Tempo", "#34D399"),
+        ("Z4", "Threshold (FTP)", "#FBBF24"),
+        ("Z5+", "VO2 / Anaerobic", "#FB7185"),
+    ]
+    zones = []
+    for i, (code, name, color) in enumerate(meta):
+        hrs = round(zone_secs[i] / 3600.0, 1)
+        pct = int(round((zone_secs[i] / total_secs) * 100))
+        zones.append({"zone": code, "name": name, "color": color, "hours": hrs, "pct": pct})
+
+    dominant = max(zones, key=lambda z: z["pct"])
+    ftp_plus_hrs = round((zone_secs[3] + zone_secs[4]) / 3600.0, 1)
+    return {
+        "id": "power_zones",
+        "kicker": "POWER ZONES",
+        "title": f"{round(total_secs / 3600.0, 1)} hrs of Wattage",
+        "total_hours": round(total_secs / 3600.0, 1),
+        "power_activities": power_activities,
+        "zones": zones,
+        "insight": f"You logged {ftp_plus_hrs} hrs at Threshold (Z4) or above across {power_activities} power-tracked sessions.",
     }
 
 
@@ -834,14 +1162,22 @@ def analyze_garmin_data(
 
     early_ratio = time_buckets["morning"] / max(total_activities, 1)
     night_ratio = (time_buckets["evening"] + time_buckets["night"]) / max(total_activities, 1)
-    archetype = _compute_archetype(
-        top_sport_key,
-        len(sport_counts),
-        early_ratio,
-        night_ratio,
-        total_elev_m,
-        total_hours,
-    )
+
+    # Compute compact archetype signals (stored so categories can be re-evaluated on the fly)
+    fam_counts: Counter[str] = Counter()
+    long_runs_6mi = 0
+    total_runs = 0
+    outdoor_count = 0
+    for act in activities:
+        atype = (act.get("activityType") or {}).get("typeKey") or act.get("typeKey") or "other"
+        fam_key, _, _ = _sport_family(atype)
+        fam_counts[fam_key] += 1
+        if fam_key == "running":
+            total_runs += 1
+            if float(act.get("distance") or 0.0) >= 9656.0:  # >= 6.0 miles
+                long_runs_6mi += 1
+        if fam_key in ("running", "biking", "hiking", "walking", "skiing"):
+            outdoor_count += 1
 
     # PRs
     prs_items = []
@@ -991,6 +1327,29 @@ def analyze_garmin_data(
     # New: Workout Heatmaps (daily calendar + weekday x time-of-day)
     end_ref = max(active_dates) if active_dates else today
     heatmaps_slide = _build_heatmaps_slide(day_minutes, weekday_slot_minutes, weekday_slot_counts, end_ref)
+
+    # New: Time-in-Zones slides (Heart Rate, Running Pace, Power)
+    hr_zones_slide = _build_hr_zones_slide(activities)
+    pace_zones_slide = _build_pace_zones_slide(activities)
+    power_zones_slide = _build_power_zones_slide(activities)
+
+    # Assemble archetype signals & compute archetype dynamically
+    farthest_km = float(((locations_slide or {}).get("farthest_spot") or {}).get("distance_from_home_km") or 0.0)
+    archetype_signals: dict[str, Any] = {
+        "sport_family_counts": dict(fam_counts),
+        "total_activities": total_activities,
+        "total_elev_m": total_elev_m,
+        "outdoor_count": outdoor_count,
+        "long_runs_6mi": long_runs_6mi,
+        "total_runs": total_runs,
+        "early_ratio": round(early_ratio, 3),
+        "night_ratio": round(night_ratio, 3),
+        "longest_streak": streak_days,
+        "places_explored": int((locations_slide or {}).get("places_explored") or 0),
+        "max_away_km": farthest_km,
+        "total_hours": total_hours,
+    }
+    archetype = compute_archetype_from_signals(archetype_signals)
 
     # Optional: Steps slide
     steps_slide = None
@@ -1147,6 +1506,12 @@ def analyze_garmin_data(
 
     if steps_slide:
         slides.append(steps_slide)
+    if hr_zones_slide:
+        slides.append(hr_zones_slide)
+    if pace_zones_slide:
+        slides.append(pace_zones_slide)
+    if power_zones_slide:
+        slides.append(power_zones_slide)
     if recovery_slide:
         slides.append(recovery_slide)
     if readiness_slide:
@@ -1187,6 +1552,7 @@ def analyze_garmin_data(
         "year": report_year,
         "period_label": label,
         "athlete_name": athlete_name,
+        "archetype_signals": archetype_signals,
         "slide_count": len(slides),
         "slides": slides,
     }
@@ -1266,7 +1632,19 @@ def build_demo_wrapped() -> dict[str, Any]:
                 "maxHR": max_hr,
                 "minTemperature": temp_c,
                 "maxTemperature": temp_c + 3.0,
+                # Realistic Garmin HR zone distribution (seconds)
+                "hrTimeInZone_1": round(dur * rng.uniform(0.10, 0.18), 1),
+                "hrTimeInZone_2": round(dur * rng.uniform(0.36, 0.48), 1),
+                "hrTimeInZone_3": round(dur * rng.uniform(0.18, 0.28), 1),
+                "hrTimeInZone_4": round(dur * rng.uniform(0.08, 0.16), 1),
+                "hrTimeInZone_5": round(dur * rng.uniform(0.02, 0.06), 1),
             }
+            if key in ("cycling", "running", "trail_running"):
+                act_obj["powerTimeInZone_1"] = round(dur * rng.uniform(0.12, 0.22), 1)
+                act_obj["powerTimeInZone_2"] = round(dur * rng.uniform(0.32, 0.44), 1)
+                act_obj["powerTimeInZone_3"] = round(dur * rng.uniform(0.18, 0.26), 1)
+                act_obj["powerTimeInZone_4"] = round(dur * rng.uniform(0.09, 0.16), 1)
+                act_obj["powerTimeInZone_5"] = round(dur * rng.uniform(0.03, 0.08), 1)
             if loc_name:
                 act_obj["locationName"] = loc_name
                 act_obj["startLatitude"] = lat

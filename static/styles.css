@@ -760,6 +760,9 @@ button, .btn, .nav-btn, .hud-btn, .sport-tab, .share-btn {
 .story-frame[data-theme="heatmaps"] { background: linear-gradient(160deg, #005f73 0%, #0a9396 52%, #00b4d8 100%); }
 .story-frame[data-theme="streaks"] { background: linear-gradient(160deg, #00a878 0%, #00c896 52%, #00b4d8 100%); }
 .story-frame[data-theme="steps"] { background: linear-gradient(160deg, #0284c7 0%, #38bdf8 52%, #34d399 100%); }
+.story-frame[data-theme="hr_zones"] { background: linear-gradient(160deg, #be123c 0%, #f43f5e 52%, #fb923c 100%); }
+.story-frame[data-theme="pace_zones"] { background: linear-gradient(160deg, #0369a1 0%, #0284c7 52%, #06b6d4 100%); }
+.story-frame[data-theme="power_zones"] { background: linear-gradient(160deg, #4338ca 0%, #7c3aed 52%, #f59e0b 100%); }
 .story-frame[data-theme="recovery"] { background: linear-gradient(160deg, #2563eb 0%, #6366f1 55%, #06b6d4 100%); }
 .story-frame[data-theme="readiness"] { background: linear-gradient(160deg, #0f766e 0%, #0284c7 52%, #4f46e5 100%); }
 .story-frame[data-theme="quirky_awards"] { background: linear-gradient(160deg, #ec4899 0%, #f97316 55%, #facc15 100%); }
@@ -1018,6 +1021,57 @@ button, .btn, .nav-btn, .hud-btn, .sport-tab, .share-btn {
 }
 .delta-pill.up {
   background: rgba(0, 245, 160, 0.28);
+}
+
+/* ---------- TIME IN ZONES (HR / PACE / POWER) ---------- */
+.zone-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.zone-row {
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 14px;
+  padding: 9px 12px;
+}
+.zone-row-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  margin-bottom: 6px;
+}
+.zone-label-group {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.zone-pill {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 900;
+  color: #0c1b2a;
+}
+.zone-range {
+  font-size: 0.7rem;
+  font-weight: 600;
+  opacity: 0.85;
+}
+.zone-bar-bg {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+.zone-bar-fill {
+  height: 100%;
+  border-radius: 999px;
 }
 
 /* ---------- SLEEP & READINESS GRAPHS ---------- */

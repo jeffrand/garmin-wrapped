@@ -46,6 +46,9 @@
     heatmaps: "#005f73",
     streaks: "#00a878",
     steps: "#0284c7",
+    hr_zones: "#be123c",
+    pace_zones: "#0369a1",
+    power_zones: "#4338ca",
     recovery: "#2563eb",
     readiness: "#0f766e",
     quirky_awards: "#ec4899",
@@ -783,6 +786,53 @@
             </div>
             <div class="wd-matrix" aria-label="Day of week workout heatmap">${wdHeaders}${wdRows}</div>
           </div>
+        `;
+      }
+
+      case "hr_zones":
+      case "pace_zones":
+      case "power_zones": {
+        const zones = slide.zones || [];
+        const maxPct = Math.max(10, ...zones.map((z) => z.pct || 0));
+        const rows = zones
+          .map((z) => {
+            const rangeTxt =
+              slide.id === "pace_zones"
+                ? `<span class="zone-range">${escapeHtml(isImperial() ? z.range_imperial : z.range_metric)}</span>`
+                : "";
+            const rightStat =
+              slide.id === "pace_zones" && z.km
+                ? `${escapeHtml(z.hours)}h • ${escapeHtml(fmtDistance(z.km, 0))} (${escapeHtml(z.pct)}%)`
+                : `${escapeHtml(z.hours)}h (${escapeHtml(z.pct)}%)`;
+            const barW = Math.max(4, Math.round(((z.pct || 0) / maxPct) * 100));
+            return `
+              <div class="zone-row">
+                <div class="zone-row-head">
+                  <span class="zone-label-group">
+                    <span class="zone-pill" style="background:${escapeHtml(z.color || "#FFFFFF")}">${escapeHtml(z.zone)}</span>
+                    <span>${escapeHtml(z.name)}</span>
+                    ${rangeTxt}
+                  </span>
+                  <span>${rightStat}</span>
+                </div>
+                <div class="zone-bar-bg">
+                  <div class="zone-bar-fill" style="width:${barW}%;background:${escapeHtml(z.color || "#FFFFFF")}"></div>
+                </div>
+              </div>`;
+          })
+          .join("");
+        const subline =
+          slide.id === "hr_zones"
+            ? `${escapeHtml(slide.total_hours)} total hours tracked across Heart Rate Zones 1–5.`
+            : slide.id === "pace_zones"
+            ? `${escapeHtml(slide.total_hours)} hrs across ${escapeHtml(slide.run_count)} runs.`
+            : `${escapeHtml(slide.power_activities)} power-tracked sessions (${escapeHtml(slide.total_hours)} hrs total).`;
+        return `
+          <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
+          <h1 class="slide-title">${escapeHtml(slide.title)}</h1>
+          <p class="slide-sub">${subline}</p>
+          <div class="zone-list">${rows}</div>
+          <div class="callout-banner">💡 ${escapeHtml(slide.insight)}</div>
         `;
       }
 
