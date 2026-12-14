@@ -149,13 +149,21 @@ def is_allowed_garmin_callback_url(url: str) -> bool:
 class OAuthWebhookBuffer:
     """Short-lived in-memory buffer for Garmin Activity/Health push & backfill webhook payloads."""
 
-    def __init__(self, ttl_seconds: int = 900) -> None:
+    def __init__(self, ttl_seconds: int = 900, max_items: int = 5000) -> None:
         self._ttl = ttl_seconds
+        self._max_items = max_items
         self._lock = threading.Lock()
         self._activities: dict[str, list[dict[str, Any]]] = {}
         self._dailies: dict[str, list[dict[str, Any]]] = {}
         self._sleeps: dict[str, list[dict[str, Any]]] = {}
         self._timestamps: dict[str, float] = {}
+
+    def _total_items_locked(self) -> int:
+        return (
+            sum(len(v) for v in self._activities.values())
+            + sum(len(v) for v in self._dailies.values())
+            + sum(len(v) for v in self._sleeps.values())
+        )
 
     def ingest_webhook(self, payload: dict[str, Any]) -> int:
         """Ingest Garmin Push or Ping webhook JSON (activities, dailies, sleeps) keyed by userId."""
@@ -188,24 +196,36 @@ class OAuthWebhookBuffer:
 
         with self._lock:
             self._purge_locked(now)
+            remaining = max(0, self._max_items - self._total_items_locked())
+            if remaining <= 0:
+                return 0
             for item in expanded["activities"]:
+                if remaining <= 0:
+                    break
                 uid = str(item.get("userId") or "").strip()
                 if uid:
                     self._activities.setdefault(uid, []).append(normalize_wellness_activity(item))
                     self._timestamps[uid] = now
                     count += 1
+                    remaining -= 1
             for item in expanded["dailies"]:
+                if remaining <= 0:
+                    break
                 uid = str(item.get("userId") or "").strip()
                 if uid:
                     self._dailies.setdefault(uid, []).append(item)
                     self._timestamps[uid] = now
                     count += 1
+                    remaining -= 1
             for item in expanded["sleeps"]:
+                if remaining <= 0:
+                    break
                 uid = str(item.get("userId") or "").strip()
                 if uid:
                     self._sleeps.setdefault(uid, []).append(item)
                     self._timestamps[uid] = now
                     count += 1
+                    remaining -= 1
         return count
 
     def get_for_user(self, user_id: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:

@@ -695,4 +695,10 @@ def test_webhook_callback_ssrf_allowlist_and_rate_limiting(tmp_path: Path):
         other = client.post("/api/demo", headers={"cf-connecting-ip": "203.0.113.11"})
         assert other.status_code == 200
 
+        # Standard HTTP security headers present
+        home = client.get("/")
+        assert home.headers["x-content-type-options"] == "nosniff"
+        assert home.headers["x-frame-options"] == "DENY"
+        assert home.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+
 

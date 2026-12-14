@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import secrets
+import time
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
@@ -66,6 +67,7 @@ class SyncJob:
     wrapped_id: str | None = None
     share_url: str | None = None
     error: str | None = None
+    created_at: float = field(default_factory=time.monotonic)
     subscribers: list[asyncio.Queue[dict[str, Any]]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -101,7 +103,18 @@ class SyncManager:
         self._loop: asyncio.AbstractEventLoop | None = None
 
     def get_job(self, job_id: str) -> SyncJob | None:
+        self._prune_old_jobs()
         return self._jobs.get(job_id)
+
+    def _prune_old_jobs(self, max_age_seconds: float = 3600.0) -> None:
+        now = time.monotonic()
+        stale = [
+            jid
+            for jid, j in self._jobs.items()
+            if (now - j.created_at) > max_age_seconds and not j.subscribers
+        ]
+        for jid in stale:
+            self._jobs.pop(jid, None)
 
     def subscribe(self, job_id: str) -> asyncio.Queue[dict[str, Any]] | None:
         job = self._jobs.get(job_id)

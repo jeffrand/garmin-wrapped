@@ -220,13 +220,42 @@ def _check_admin_auth(request: Request) -> None:
             detail="Set ADMIN_TOKEN environment variable to access /admin/metrics remotely.",
         )
 
-    provided = request.query_params.get("token") or request.headers.get("x-admin-token") or ""
+    provided = (
+        request.cookies.get("gw_admin")
+        or request.headers.get("x-admin-token")
+        or request.query_params.get("token")
+        or ""
+    )
     if not provided:
         auth = request.headers.get("authorization") or ""
         if auth.lower().startswith("bearer "):
             provided = auth[7:].strip()
     if not provided or not hmac.compare_digest(provided, expected):
         raise HTTPException(status_code=401, detail="Invalid or missing admin token.")
+
+
+_ADMIN_LOGIN_HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Garmin Wrapped — Admin Login</title>
+  <style>
+    body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#f3f9ff;color:#0c1b2a;padding:20px}
+    form{background:#fff;border:1px solid #d7e9f7;border-radius:18px;padding:24px;width:min(380px,100%);box-shadow:0 12px 30px rgba(0,76,122,.1)}
+    h1{margin:0 0 12px;font-size:1.25rem}
+    input{width:100%;box-sizing:border-box;padding:12px;border:1.5px solid #cfe3f4;border-radius:12px;font-size:1rem;margin-bottom:12px}
+    button{width:100%;padding:12px;border:none;border-radius:12px;background:#007cc3;color:#fff;font-weight:700;font-size:1rem;cursor:pointer}
+  </style>
+</head>
+<body>
+  <form method="post" action="/admin/login">
+    <h1>▲ Admin Metrics</h1>
+    <input type="password" name="token" placeholder="Enter ADMIN_TOKEN" autocomplete="current-password" required>
+    <button type="submit">Unlock Dashboard</button>
+  </form>
+</body>
+</html>"""
 
 
 def create_app(db_path: Path | str | None = None) -> FastAPI:
@@ -260,6 +289,15 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
 
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+    @app.middleware("http")
+    async def add_security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "geolocation=(), camera=(), microphone=()")
+        return response
 
     def _base_html() -> str:
         return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
@@ -487,6 +525,7 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
     @app.post("/api/garmin/webhook")
     async def garmin_webhook(request: Request) -> dict[str, Any]:
         """Receive Garmin Activity/Health push & backfill webhook payloads."""
+        _enforce_rate_limit(request, "webhook", max_requests=120, window_seconds=60.0)
         try:
             payload = await request.json()
         except Exception:
@@ -544,7 +583,8 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
         }
 
     @app.post("/api/sync/{job_id}/mfa")
-    async def submit_mfa(job_id: str, body: MfaRequest) -> dict[str, Any]:
+    async def submit_mfa(job_id: str, body: MfaRequest, request: Request) -> dict[str, Any]:
+        _enforce_rate_limit(request, "mfa", max_requests=15, window_seconds=300.0)
         try:
             job = await sync_manager.submit_mfa(job_id, body.code)
         except KeyError:
@@ -622,8 +662,37 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
 
     @app.get("/admin/metrics", include_in_schema=False)
     async def admin_metrics_page(request: Request) -> HTMLResponse:
-        _check_admin_auth(request)
+        try:
+            _check_admin_auth(request)
+        except HTTPException as exc:
+            if exc.status_code == 401 and "token" not in request.query_params:
+                return HTMLResponse(_ADMIN_LOGIN_HTML, status_code=401)
+            raise
         return HTMLResponse(render_metrics_html(store.get_metrics_summary()))
+
+    @app.post("/admin/login", include_in_schema=False)
+    async def admin_login(request: Request) -> Response:
+        _enforce_rate_limit(request, "admin_login", max_requests=10, window_seconds=300.0)
+        expected = (os.getenv("ADMIN_TOKEN") or "").strip()
+        if not expected:
+            raise HTTPException(status_code=503, detail="ADMIN_TOKEN not configured.")
+        body_bytes = await request.body()
+        from urllib.parse import parse_qs
+
+        form = parse_qs(body_bytes.decode("utf-8", errors="ignore"))
+        token = (form.get("token") or [""])[0].strip()
+        if not token or not hmac.compare_digest(token, expected):
+            return HTMLResponse(_ADMIN_LOGIN_HTML, status_code=401)
+        resp = RedirectResponse(url="/admin/metrics", status_code=303)
+        resp.set_cookie(
+            "gw_admin",
+            token,
+            max_age=60 * 60 * 24 * 7,
+            httponly=True,
+            secure=_public_origin(request).startswith("https://"),
+            samesite="strict",
+        )
+        return resp
 
     return app
 
