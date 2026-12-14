@@ -672,3 +672,27 @@ def test_garmin_oauth_pkce_callback_webhook_and_logo_assets(tmp_path: Path, monk
         assert dereg.json() == {"status": "ok"}
 
 
+def test_webhook_callback_ssrf_allowlist_and_rate_limiting(tmp_path: Path):
+    from app.garmin_oauth import is_allowed_garmin_callback_url
+
+    # Only HTTPS *.garmin.com URLs are allowed
+    assert is_allowed_garmin_callback_url("https://apis.garmin.com/wellness-api/rest/activities?id=1")
+    assert is_allowed_garmin_callback_url("https://garmin.com/callback")
+    assert not is_allowed_garmin_callback_url("http://apis.garmin.com/wellness-api/rest/activities")
+    assert not is_allowed_garmin_callback_url("https://garmin.com.evil.com/steal")
+    assert not is_allowed_garmin_callback_url("https://169.254.169.254/latest/meta-data/")
+    assert not is_allowed_garmin_callback_url("https://user:pass@apis.garmin.com/test")
+
+    # Rate limiter blocks >10 /api/demo requests from the same IP with 429
+    app = create_app(db_path=tmp_path / "rl.db")
+    with TestClient(app) as client:
+        for _ in range(10):
+            r = client.post("/api/demo", headers={"cf-connecting-ip": "203.0.113.10"})
+            assert r.status_code == 200
+        blocked = client.post("/api/demo", headers={"cf-connecting-ip": "203.0.113.10"})
+        assert blocked.status_code == 429
+        # Different IP is unaffected
+        other = client.post("/api/demo", headers={"cf-connecting-ip": "203.0.113.11"})
+        assert other.status_code == 200
+
+

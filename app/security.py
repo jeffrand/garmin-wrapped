@@ -104,3 +104,28 @@ class EphemeralVault:
         expired = [k for k, v in self._records.items() if now > v.expires_at]
         for k in expired:
             self._records.pop(k, None)
+
+
+class SlidingWindowRateLimiter:
+    """Lightweight in-memory per-key sliding-window rate limiter."""
+
+    def __init__(self) -> None:
+        self._hits: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def allow(self, key: str, *, max_requests: int, window_seconds: float) -> bool:
+        now = time.monotonic()
+        cutoff = now - window_seconds
+        with self._lock:
+            timestamps = [t for t in self._hits.get(key, []) if t > cutoff]
+            if len(timestamps) >= max_requests:
+                self._hits[key] = timestamps
+                return False
+            timestamps.append(now)
+            self._hits[key] = timestamps
+            # Periodic cleanup to keep memory bounded
+            if len(self._hits) > 2000:
+                stale = [k for k, ts in self._hits.items() if not ts or ts[-1] <= cutoff]
+                for k in stale:
+                    self._hits.pop(k, None)
+            return True

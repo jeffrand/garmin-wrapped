@@ -18,7 +18,7 @@ import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 import requests
 
@@ -132,6 +132,20 @@ def normalize_wellness_activity(raw: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def is_allowed_garmin_callback_url(url: str) -> bool:
+    """Strictly allow only HTTPS *.garmin.com callback URLs to prevent SSRF."""
+    if not isinstance(url, str) or not url:
+        return False
+    try:
+        parsed = urlparse(url)
+    except Exception:
+        return False
+    if parsed.scheme != "https" or parsed.username or parsed.password:
+        return False
+    host = (parsed.hostname or "").lower().rstrip(".")
+    return host == "garmin.com" or host.endswith(".garmin.com")
+
+
 class OAuthWebhookBuffer:
     """Short-lived in-memory buffer for Garmin Activity/Health push & backfill webhook payloads."""
 
@@ -155,9 +169,9 @@ class OAuthWebhookBuffer:
                 if not isinstance(item, dict):
                     continue
                 cb_url = item.get("callbackURL")
-                if cb_url and isinstance(cb_url, str) and cb_url.startswith("https://"):
+                if cb_url and is_allowed_garmin_callback_url(cb_url):
                     try:
-                        r = requests.get(cb_url, timeout=15.0)
+                        r = requests.get(cb_url, timeout=15.0, allow_redirects=False)
                         print(f"[garmin-webhook] Ping fetch {key} -> {r.status_code}", flush=True)
                         if r.status_code == 200:
                             fetched = r.json()

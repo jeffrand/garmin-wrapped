@@ -33,7 +33,7 @@ from app.garmin_oauth import (
 from app.garmin_sync import SyncManager, _nominatim_reverse_geocode
 from app.metrics_ui import render_metrics_html
 from app.og_image import render_default_og_png, render_wrapped_og_png
-from app.security import EphemeralVault
+from app.security import EphemeralVault, SlidingWindowRateLimiter
 from app.storage import WrappedStore
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -238,9 +238,25 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
     app.state.vault = vault
     app.state.store = store
     app.state.sync_manager = sync_manager
+    rate_limiter = SlidingWindowRateLimiter()
+    app.state.rate_limiter = rate_limiter
     webhook_buffer = OAuthWebhookBuffer(ttl_seconds=1800)
     app.state.webhook_buffer = webhook_buffer
     og_cache: dict[str, bytes] = {}
+
+    def _client_ip(request: Request) -> str:
+        cf_ip = (request.headers.get("cf-connecting-ip") or "").strip()
+        if cf_ip:
+            return cf_ip
+        xff = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        if xff:
+            return xff
+        return request.client.host if request.client else "unknown"
+
+    def _enforce_rate_limit(request: Request, bucket: str, max_requests: int, window_seconds: float) -> None:
+        ip = _client_ip(request)
+        if not rate_limiter.allow(f"{bucket}:{ip}", max_requests=max_requests, window_seconds=window_seconds):
+            raise HTTPException(status_code=429, detail="Too many requests. Please try again in a few minutes.")
 
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -496,6 +512,7 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
 
     @app.post("/api/events")
     async def track_client_event(body: ClientEventRequest, request: Request) -> dict[str, str]:
+        _enforce_rate_limit(request, "events", max_requests=60, window_seconds=60.0)
         if body.event_type not in _ALLOWED_CLIENT_EVENTS:
             raise HTTPException(status_code=400, detail="Unsupported event type")
         visitor_id, _ = _get_or_create_visitor_id(request)
@@ -504,6 +521,7 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
 
     @app.post("/api/sync")
     async def start_sync(body: SyncRequest, request: Request) -> dict[str, Any]:
+        _enforce_rate_limit(request, "sync", max_requests=15, window_seconds=300.0)
         visitor_id, _ = _get_or_create_visitor_id(request)
         country, region, city = _extract_geo(request)
         meta = {
@@ -537,6 +555,7 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
 
     @app.post("/api/demo")
     async def start_demo(request: Request) -> dict[str, Any]:
+        _enforce_rate_limit(request, "demo", max_requests=10, window_seconds=300.0)
         visitor_id, _ = _get_or_create_visitor_id(request)
         country, region, city = _extract_geo(request)
         meta = {
