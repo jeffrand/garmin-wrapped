@@ -14,12 +14,23 @@ from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app.analyzer import first_name_only, refresh_report_archetype
-from app.garmin_sync import SyncManager
+from app.analyzer import analyze_garmin_data, first_name_only, refresh_report_archetype
+from app.garmin_oauth import (
+    OAuthWebhookBuffer,
+    build_authorize_url,
+    exchange_code_for_token,
+    fetch_garmin_user_id,
+    generate_pkce_pair,
+    get_oauth_credentials,
+    is_oauth_configured,
+    pull_recent_oauth_activities,
+    trigger_garmin_backfill,
+)
+from app.garmin_sync import SyncManager, _nominatim_reverse_geocode
 from app.metrics_ui import render_metrics_html
 from app.og_image import render_default_og_png, render_wrapped_og_png
 from app.security import EphemeralVault
@@ -227,6 +238,8 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
     app.state.vault = vault
     app.state.store = store
     app.state.sync_manager = sync_manager
+    webhook_buffer = OAuthWebhookBuffer(ttl_seconds=900)
+    app.state.webhook_buffer = webhook_buffer
     og_cache: dict[str, bytes] = {}
 
     if STATIC_DIR.exists():
@@ -370,6 +383,113 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
 
     @app.get("/api/health")
     async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/api/config")
+    async def public_config() -> dict[str, Any]:
+        return {"oauth_enabled": is_oauth_configured()}
+
+    @app.get("/auth/garmin", include_in_schema=False)
+    async def garmin_oauth_start(request: Request) -> RedirectResponse:
+        if not is_oauth_configured():
+            return RedirectResponse(url="/?oauth_error=not_configured", status_code=302)
+
+        client_id, _ = get_oauth_credentials()
+        origin = _public_origin(request)
+        redirect_uri = (os.getenv("GARMIN_REDIRECT_URI") or "").strip() or f"{origin}/auth/garmin/callback"
+        state = secrets.token_urlsafe(24)
+        code_verifier, code_challenge = generate_pkce_pair()
+        visitor_id, _ = _get_or_create_visitor_id(request)
+        country, region, city = _extract_geo(request)
+
+        vault.seal(
+            f"oauth_state:{state}",
+            {
+                "code_verifier": code_verifier,
+                "redirect_uri": redirect_uri,
+                "analytics_meta": {
+                    "visitor_id": visitor_id,
+                    "country": country,
+                    "region": region,
+                    "city": city,
+                    "referrer_host": _extract_referrer_host(request),
+                    "is_mobile": _is_mobile(request),
+                },
+            },
+            ttl_seconds=600,
+        )
+        auth_url = build_authorize_url(
+            client_id=client_id,
+            redirect_uri=redirect_uri,
+            state=state,
+            code_challenge=code_challenge,
+        )
+        return RedirectResponse(url=auth_url, status_code=302)
+
+    @app.get("/auth/garmin/callback", include_in_schema=False)
+    async def garmin_oauth_callback(request: Request) -> RedirectResponse:
+        error = request.query_params.get("error")
+        if error:
+            return RedirectResponse(url="/?oauth_error=denied", status_code=302)
+
+        code = (request.query_params.get("code") or "").strip()
+        state = (request.query_params.get("state") or "").strip()
+        if not code or not state:
+            return RedirectResponse(url="/?oauth_error=missing_code", status_code=302)
+
+        sealed_state = vault.pop(f"oauth_state:{state}")
+        if not sealed_state:
+            return RedirectResponse(url="/?oauth_error=invalid_state", status_code=302)
+
+        client_id, client_secret = get_oauth_credentials()
+        if not client_id or not client_secret:
+            return RedirectResponse(url="/?oauth_error=not_configured", status_code=302)
+
+        try:
+            token_data = await asyncio.to_thread(
+                exchange_code_for_token,
+                client_id=client_id,
+                client_secret=client_secret,
+                code=code,
+                code_verifier=sealed_state["code_verifier"],
+                redirect_uri=sealed_state["redirect_uri"],
+            )
+            access_token = str(token_data.get("access_token") or "").strip()
+            if not access_token:
+                raise ValueError("Missing access_token in Garmin token response")
+        except Exception:
+            return RedirectResponse(url="/?oauth_error=token_exchange_failed", status_code=302)
+
+        # Launch background OAuth sync job using volatile AES-256-GCM sealed access token
+        job = await sync_manager.start_oauth_sync(
+            access_token=access_token,
+            webhook_buffer=webhook_buffer,
+            analytics_meta=sealed_state.get("analytics_meta"),
+        )
+        return RedirectResponse(url=f"/?oauth_job={job.job_id}", status_code=302)
+
+    @app.post("/api/garmin/webhook")
+    async def garmin_webhook(request: Request) -> dict[str, Any]:
+        """Receive Garmin Activity/Health push & backfill webhook payloads."""
+        try:
+            payload = await request.json()
+        except Exception:
+            payload = {}
+        ingested = webhook_buffer.ingest_webhook(payload if isinstance(payload, dict) else {})
+        return {"status": "ok", "ingested": ingested}
+
+    @app.post("/api/garmin/deregister")
+    async def garmin_deregister(request: Request) -> dict[str, str]:
+        """Honor Garmin user deregistration callback by clearing any transient webhook buffers."""
+        try:
+            payload = await request.json()
+            if isinstance(payload, dict):
+                for item in payload.get("deregistrations") or []:
+                    uid = str(item.get("userId") or "").strip()
+                    if uid:
+                        webhook_buffer.clear_user(uid)
+        except Exception:
+            pass
         return {"status": "ok"}
 
     @app.post("/api/events")

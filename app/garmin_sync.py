@@ -18,6 +18,12 @@ from garminconnect import (
 )
 
 from app.analyzer import analyze_garmin_data, build_demo_wrapped
+from app.garmin_oauth import (
+    OAuthWebhookBuffer,
+    fetch_garmin_user_id,
+    pull_recent_oauth_activities,
+    trigger_garmin_backfill,
+)
 from app.security import (
     EphemeralVault,
     compute_account_hash,
@@ -211,6 +217,118 @@ class SyncManager:
         self._jobs[job_id] = job
         asyncio.create_task(self._run_demo_job(job_id, analytics_meta=analytics_meta))
         return job
+
+    async def start_oauth_sync(
+        self,
+        *,
+        access_token: str,
+        webhook_buffer: OAuthWebhookBuffer,
+        analytics_meta: dict[str, Any] | None = None,
+    ) -> SyncJob:
+        """Seal OAuth access token in volatile memory and launch background Wellness/Activity API sync."""
+        self._loop = asyncio.get_running_loop()
+        job_id = secrets.token_urlsafe(10)
+        job = SyncJob(
+            job_id=job_id,
+            status="queued",
+            progress=12,
+            message="Connected with Garmin OAuth! Requesting your last year of data…",
+        )
+        self._jobs[job_id] = job
+        self.vault.seal(
+            f"oauth_tok:{job_id}",
+            {"access_token": access_token, "analytics_meta": analytics_meta},
+            ttl_seconds=300,
+        )
+        asyncio.create_task(self._run_oauth_job(job_id, webhook_buffer))
+        return job
+
+    async def _run_oauth_job(self, job_id: str, webhook_buffer: OAuthWebhookBuffer) -> None:
+        job = self._jobs[job_id]
+        try:
+            sealed = self.vault.pop(f"oauth_tok:{job_id}")
+            if not sealed or not sealed.get("access_token"):
+                self._emit(job, status="error", error="OAuth session expired. Please sign in with Garmin again.")
+                return
+            access_token = sealed["access_token"]
+            analytics_meta = sealed.get("analytics_meta")
+            sealed.clear()
+
+            self._emit(job, status="fetching_activities", progress=28, message="Identifying your Garmin Connect profile…")
+            user_id = await asyncio.to_thread(fetch_garmin_user_id, access_token)
+
+            self._emit(job, status="fetching_activities", progress=45, message="Requesting 365-day activity & health backfill from Garmin…")
+            await asyncio.to_thread(trigger_garmin_backfill, access_token, 365)
+            direct_acts = await asyncio.to_thread(pull_recent_oauth_activities, access_token, 30)
+
+            # Give Garmin's async backfill webhook a brief window to deliver pushed summaries
+            webhook_acts: list[dict[str, Any]] = []
+            webhook_dailies: list[dict[str, Any]] = []
+            if user_id:
+                for step in range(4):
+                    webhook_acts, webhook_dailies, _ = webhook_buffer.get_for_user(user_id)
+                    if webhook_acts:
+                        break
+                    self._emit(
+                        job,
+                        status="fetching_daily",
+                        progress=55 + step * 8,
+                        message="Waiting for Garmin backfill delivery…",
+                    )
+                    await asyncio.sleep(1.5)
+
+            # Deduplicate combined activities
+            seen_ids: set[Any] = set()
+            all_acts: list[dict[str, Any]] = []
+            for a in [*webhook_acts, *direct_acts]:
+                aid = a.get("activityId")
+                if aid and aid in seen_ids:
+                    continue
+                if aid:
+                    seen_ids.add(aid)
+                all_acts.append(a)
+
+            if not all_acts:
+                self._emit(
+                    job,
+                    status="error",
+                    error="Garmin OAuth connected, but Garmin's backfill hasn't delivered activities yet (Garmin sends historical data asynchronously via webhook). Try again in a minute or use the direct login below.",
+                    message="Waiting on Garmin historical backfill.",
+                )
+                return
+
+            daily_steps = [
+                {"calendarDate": d.get("calendarDate"), "totalSteps": d.get("steps")}
+                for d in webhook_dailies
+                if isinstance(d, dict) and d.get("steps")
+            ]
+
+            self._emit(job, status="analyzing", progress=90, message="Building your Garmin Wrapped slides…")
+            today = date.today()
+            one_year_ago = today - timedelta(days=365)
+            report = await asyncio.to_thread(
+                analyze_garmin_data,
+                all_acts,
+                daily_steps=daily_steps if daily_steps else None,
+                reverse_geocode_fn=_nominatim_reverse_geocode,
+                athlete_name="Garmin Athlete",
+                period_label=f"{one_year_ago.strftime('%b %Y')} – {today.strftime('%b %Y')}",
+                year=today.year,
+            )
+            share_id = self.store.save(report, is_demo=False)
+            if analytics_meta and analytics_meta.get("visitor_id"):
+                self.store.record_event(event_type="sync_live_complete", share_id=share_id, **analytics_meta)
+            self._emit(
+                job,
+                status="ready",
+                progress=100,
+                message="Your Garmin Wrapped is ready!",
+                wrapped_id=share_id,
+                share_url=f"/w/{share_id}",
+            )
+        except Exception as exc:
+            logger.warning("OAuth sync failed: %s", type(exc).__name__)
+            self._emit(job, status="error", error=f"Garmin OAuth sync failed: {exc}", message="OAuth sync failed.")
 
     async def _run_demo_job(self, job_id: str, *, analytics_meta: dict[str, Any] | None = None) -> None:
         job = self._jobs[job_id]

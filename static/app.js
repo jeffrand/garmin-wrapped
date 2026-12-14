@@ -1229,6 +1229,36 @@
     }
   });
 
+  // Check if Garmin OAuth2 is enabled on the server & handle OAuth callback redirects
+  const oauthSection = document.getElementById("oauth-section");
+  fetch("/api/config")
+    .then((r) => (r.ok ? r.json() : null))
+    .then((cfg) => {
+      if (cfg && cfg.oauth_enabled && oauthSection) {
+        oauthSection.hidden = false;
+      }
+    })
+    .catch(() => {});
+
+  const initParams = new URLSearchParams(window.location.search);
+  const oauthJob = initParams.get("oauth_job");
+  const oauthError = initParams.get("oauth_error");
+  if (oauthJob) {
+    window.history.replaceState({}, "", "/");
+    enterProgressMode("Connected with Garmin OAuth…", "Fetching your last 365 days from Garmin…");
+    subscribeToJob(oauthJob);
+  } else if (oauthError) {
+    window.history.replaceState({}, "", "/");
+    const errMap = {
+      denied: "Garmin sign-in was cancelled.",
+      invalid_state: "Your Garmin OAuth session expired. Please try again.",
+      token_exchange_failed: "Could not complete Garmin OAuth token exchange. Please try again.",
+      not_configured: "Garmin OAuth credentials are not configured yet on the server.",
+    };
+    formError.textContent = errMap[oauthError] || "Garmin OAuth sign-in could not be completed.";
+    formError.hidden = false;
+  }
+
   // Boot: detect /w/{share_id}[?slide=...] URL on initial load
   const match = window.location.pathname.match(/^\/w\/([^/]+)$/);
   if (match && match[1]) {

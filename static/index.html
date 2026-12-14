@@ -7,6 +7,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Garmin Wrapped — Your Year in Motion</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -25,7 +28,7 @@
 
     <header class="topbar">
       <a href="/" class="brand" aria-label="Garmin Wrapped Home">
-        <span class="delta-mark" aria-hidden="true">▲</span>
+        <img src="/static/logo.svg" alt="" class="brand-logo" width="38" height="38">
         <span class="brand-text">GARMIN <strong>WRAPPED</strong></span>
       </a>
       <div class="topbar-right">
@@ -48,6 +51,15 @@
 
         <!-- Auth / Sync Card -->
         <div class="auth-card" id="auth-card">
+          <div id="oauth-section" class="oauth-section" hidden>
+            <a href="/auth/garmin" class="btn btn-garmin-oauth">
+              <img src="/static/logo.svg" alt="" width="22" height="22">
+              <span>Sign in with Garmin (Official OAuth)</span>
+              <span aria-hidden="true">→</span>
+            </a>
+            <div class="divider"><span>or sign in directly</span></div>
+          </div>
+
           <form id="sync-form" class="sync-form" novalidate>
             <div class="field">
               <label for="email">Garmin Connect Email</label>
@@ -226,7 +238,7 @@
         <div id="story-progress" class="story-progress" role="tablist" aria-label="Wrapped slides"></div>
         <div class="story-bar">
           <div class="story-brand">
-            <span class="delta-mark small" aria-hidden="true">▲</span>
+            <img src="/static/logo.svg" alt="" class="brand-logo small" width="24" height="24">
             <span id="story-meta">GARMIN WRAPPED</span>
             <span id="demo-pill" class="demo-pill" hidden>DEMO</span>
           </div>

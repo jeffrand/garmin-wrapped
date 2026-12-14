@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="12" y1="10" x2="118" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#005EA8"/>
+      <stop offset="55%" stop-color="#008CD6"/>
+      <stop offset="100%" stop-color="#00C896"/>
+    </linearGradient>
+    <linearGradient id="ribbonGrad" x1="36" y1="24" x2="92" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE066"/>
+      <stop offset="55%" stop-color="#FFB703"/>
+      <stop offset="100%" stop-color="#FF6B35"/>
+    </linearGradient>
+    <clipPath id="triClip">
+      <path d="M58.4 35.8C60.9 31.4 67.1 31.4 69.6 35.8L104.2 96.4C106.7 100.8 103.5 106.2 98.5 106.2H29.5C24.5 106.2 21.3 100.8 23.8 96.4L58.4 35.8Z"/>
+    </clipPath>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bgGrad)"/>
+  <path d="M58.4 35.8C60.9 31.4 67.1 31.4 69.6 35.8L104.2 96.4C106.7 100.8 103.5 106.2 98.5 106.2H29.5C24.5 106.2 21.3 100.8 23.8 96.4L58.4 35.8Z" fill="#FFFFFF"/>
+  <g clip-path="url(#triClip)">
+    <rect x="56" y="28" width="16" height="82" fill="url(#ribbonGrad)"/>
+    <rect x="18" y="69" width="92" height="15" fill="url(#ribbonGrad)"/>
+  </g>
+  <path d="M62 34C50 32 39 24 41 16C43 9 54 12 62 26Z" fill="#FFD166" stroke="#FF9F1C" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M66 34C78 32 89 24 87 16C85 9 74 12 66 26Z" fill="#FFD166" stroke="#FF9F1C" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="64" cy="30" r="7" fill="#FF6B35" stroke="#FFE066" stroke-width="2.5"/>
+</svg>

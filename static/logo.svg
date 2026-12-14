@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="12" y1="10" x2="118" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#005EA8"/>
+      <stop offset="55%" stop-color="#008CD6"/>
+      <stop offset="100%" stop-color="#00C896"/>
+    </linearGradient>
+    <linearGradient id="triGrad" x1="64" y1="28" x2="64" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#DFF5FF"/>
+    </linearGradient>
+    <linearGradient id="ribbonGrad" x1="36" y1="24" x2="92" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE066"/>
+      <stop offset="55%" stop-color="#FFB703"/>
+      <stop offset="100%" stop-color="#FF6B35"/>
+    </linearGradient>
+    <clipPath id="triClip">
+      <path d="M58.4 35.8C60.9 31.4 67.1 31.4 69.6 35.8L104.2 96.4C106.7 100.8 103.5 106.2 98.5 106.2H29.5C24.5 106.2 21.3 100.8 23.8 96.4L58.4 35.8Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Vibrant rounded badge -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bgGrad)"/>
+
+  <!-- Subtle inner highlight ring -->
+  <rect x="7" y="7" width="114" height="114" rx="25" stroke="rgba(255,255,255,0.22)" stroke-width="2"/>
+
+  <!-- Garmin-inspired Delta Triangle as a wrapped present -->
+  <path d="M58.4 35.8C60.9 31.4 67.1 31.4 69.6 35.8L104.2 96.4C106.7 100.8 103.5 106.2 98.5 106.2H29.5C24.5 106.2 21.3 100.8 23.8 96.4L58.4 35.8Z" fill="url(#triGrad)"/>
+
+  <!-- Gift ribbon bands clipped cleanly inside the triangle -->
+  <g clip-path="url(#triClip)">
+    <!-- Vertical center ribbon -->
+    <rect x="57" y="28" width="14" height="82" fill="url(#ribbonGrad)"/>
+    <!-- Horizontal cross ribbon -->
+    <rect x="18" y="70" width="92" height="13" fill="url(#ribbonGrad)"/>
+    <!-- Subtle shine on ribbon intersection -->
+    <rect x="57" y="70" width="14" height="13" fill="rgba(255,255,255,0.22)"/>
+  </g>
+
+  <!-- Sculpted Gift Bow perched on top of the delta apex -->
+  <!-- Left bow loop -->
+  <path d="M62 34C50 32 39 24 41 16C43 9 54 12 62 26Z" fill="#FFD166" stroke="#FF9F1C" stroke-width="2.5" stroke-linejoin="round"/>
+  <!-- Right bow loop -->
+  <path d="M66 34C78 32 89 24 87 16C85 9 74 12 66 26Z" fill="#FFD166" stroke="#FF9F1C" stroke-width="2.5" stroke-linejoin="round"/>
+  <!-- Bow center knot -->
+  <circle cx="64" cy="30" r="6.5" fill="#FF6B35" stroke="#FFE066" stroke-width="2.5"/>
+</svg>

@@ -575,3 +575,95 @@ def test_metrics_tracking_shared_only_viewers_and_admin_auth(tmp_path: Path, mon
         assert "All Created Wrappeds" in html_res.text
         assert "Denver, Colorado, US" in html_res.text
 
+
+def test_garmin_oauth_pkce_callback_webhook_and_logo_assets(tmp_path: Path, monkeypatch):
+    from urllib.parse import parse_qs, urlparse
+
+    app = create_app(db_path=tmp_path / "oauth.db")
+    with TestClient(app) as client:
+        # Unconfigured OAuth reports disabled
+        monkeypatch.delenv("GARMIN_CLIENT_ID", raising=False)
+        monkeypatch.delenv("GARMIN_CLIENT_SECRET", raising=False)
+        assert client.get("/api/config").json() == {"oauth_enabled": False}
+
+        # Logo & favicon assets serve cleanly and are wired into HTML
+        home = client.get("/")
+        assert "/static/favicon.svg" in home.text
+        assert "/static/apple-touch-icon.png" in home.text
+        assert "/static/logo.svg" in home.text
+        for asset in ("/static/logo.svg", "/static/favicon.svg", "/static/favicon-32.png", "/static/apple-touch-icon.png"):
+            assert client.get(asset).status_code == 200
+
+        # Configure OAuth2 PKCE credentials
+        monkeypatch.setenv("GARMIN_CLIENT_ID", "test-client-id")
+        monkeypatch.setenv("GARMIN_CLIENT_SECRET", "test-client-secret")
+        assert client.get("/api/config").json() == {"oauth_enabled": True}
+
+        # Step 1: /auth/garmin redirects to Garmin OAuth2 PKCE authorize URL
+        start = client.get(
+            "/auth/garmin",
+            headers={"x-forwarded-proto": "https", "host": "wrapped.randshift.com"},
+            follow_redirects=False,
+        )
+        assert start.status_code == 302
+        loc = start.headers["location"]
+        parsed = urlparse(loc)
+        qs = parse_qs(parsed.query)
+        assert parsed.netloc == "connect.garmin.com"
+        assert parsed.path == "/oauth2Confirm"
+        assert qs["client_id"] == ["test-client-id"]
+        assert qs["code_challenge_method"] == ["S256"]
+        assert qs["redirect_uri"] == ["https://wrapped.randshift.com/auth/garmin/callback"]
+        state = qs["state"][0]
+
+        # Pre-populate webhook buffer as if Garmin pushed a backfilled activity
+        wh = client.post(
+            "/api/garmin/webhook",
+            json={
+                "activities": [
+                    {
+                        "userId": "garmin-user-42",
+                        "activityId": 99901,
+                        "activityName": "OAuth Morning Run",
+                        "activityType": "RUNNING",
+                        "startTimeInSeconds": 1780000000,
+                        "startTimeOffsetInSeconds": -14400,
+                        "distanceInMeters": 10000.0,
+                        "durationInSeconds": 3000.0,
+                        "totalElevationGainInMeters": 120.0,
+                        "activeKilocalories": 620.0,
+                        "averageSpeedInMetersPerSecond": 3.33,
+                    }
+                ]
+            },
+        )
+        assert wh.status_code == 200
+        assert wh.json()["ingested"] == 1
+
+        # Step 2: /auth/garmin/callback exchanges code and starts OAuth sync job
+        with (
+            patch("app.main.exchange_code_for_token", return_value={"access_token": "tok-123"}),
+            patch("app.garmin_sync.fetch_garmin_user_id", return_value="garmin-user-42"),
+            patch("app.garmin_sync.trigger_garmin_backfill", return_value=None),
+            patch("app.garmin_sync.pull_recent_oauth_activities", return_value=[]),
+        ):
+            cb = client.get(f"/auth/garmin/callback?code=auth-code-xyz&state={state}", follow_redirects=False)
+            assert cb.status_code == 302
+            assert cb.headers["location"].startswith("/?oauth_job=")
+            job_id = cb.headers["location"].split("oauth_job=", 1)[1]
+
+            for _ in range(30):
+                poll = client.get(f"/api/jobs/{job_id}").json()
+                if poll["status"] == "ready":
+                    break
+                time.sleep(0.05)
+            assert poll["status"] == "ready"
+            wrapped = client.get(f"/api/wrapped/{poll['wrapped_id']}").json()
+            assert wrapped["slides"][0]["total_activities"] == 1
+
+        # Deregistration endpoint returns 200 OK
+        dereg = client.post("/api/garmin/deregister", json={"deregistrations": [{"userId": "garmin-user-42"}]})
+        assert dereg.status_code == 200
+        assert dereg.json() == {"status": "ok"}
+
+
