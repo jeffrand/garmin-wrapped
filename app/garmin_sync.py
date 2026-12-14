@@ -83,9 +83,20 @@ class SyncJob:
 class SyncManager:
     """Manages background Garmin data sync jobs and pushes SSE updates to clients."""
 
-    def __init__(self, vault: EphemeralVault, store: WrappedStore) -> None:
+    def __init__(
+        self,
+        vault: EphemeralVault,
+        store: WrappedStore,
+        *,
+        oauth_max_wait_seconds: float = 300.0,
+        oauth_settle_seconds: float = 8.0,
+        oauth_poll_interval: float = 2.0,
+    ) -> None:
         self.vault = vault
         self.store = store
+        self.oauth_max_wait_seconds = oauth_max_wait_seconds
+        self.oauth_settle_seconds = oauth_settle_seconds
+        self.oauth_poll_interval = oauth_poll_interval
         self._jobs: dict[str, SyncJob] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
 
@@ -261,21 +272,55 @@ class SyncManager:
             await asyncio.to_thread(trigger_garmin_backfill, access_token, 365)
             direct_acts = await asyncio.to_thread(pull_recent_oauth_activities, access_token, 30)
 
-            # Give Garmin's async backfill webhook a brief window to deliver pushed summaries
+            # Wait up to 5 minutes (300s) for Garmin's async backfill webhooks,
+            # streaming live counts and finishing early once batches settle.
             webhook_acts: list[dict[str, Any]] = []
             webhook_dailies: list[dict[str, Any]] = []
             if user_id:
-                for step in range(4):
+                max_wait = self.oauth_max_wait_seconds
+                settle_wait = self.oauth_settle_seconds
+                poll_interval = self.oauth_poll_interval
+                elapsed = 0.0
+                quiet = 0.0
+                last_total = 0
+
+                while elapsed < max_wait:
                     webhook_acts, webhook_dailies, _ = webhook_buffer.get_for_user(user_id)
-                    if webhook_acts:
-                        break
-                    self._emit(
-                        job,
-                        status="fetching_daily",
-                        progress=55 + step * 8,
-                        message="Waiting for Garmin backfill delivery…",
-                    )
-                    await asyncio.sleep(1.5)
+                    cur_total = len(webhook_acts) + len(webhook_dailies)
+
+                    if cur_total > last_total:
+                        last_total = cur_total
+                        quiet = 0.0
+                        pct = min(86, 48 + int((len(webhook_acts) / 200.0) * 38))
+                        self._emit(
+                            job,
+                            status="fetching_daily",
+                            progress=pct,
+                            message=(
+                                f"Received {len(webhook_acts)} activities"
+                                + (f" & {len(webhook_dailies)} daily summaries" if webhook_dailies else "")
+                                + " from Garmin… waiting for remaining months…"
+                            ),
+                        )
+                    elif len(webhook_acts) > 0:
+                        quiet += poll_interval
+                        if quiet >= settle_wait:
+                            break
+                    else:
+                        # Still waiting for first webhook batch from Garmin
+                        mins_el = int(elapsed // 60)
+                        secs_el = int(elapsed % 60)
+                        time_txt = f"{mins_el}m {secs_el:02d}s" if mins_el else f"{secs_el}s"
+                        pct = min(72, 46 + int((elapsed / max(max_wait, 1.0)) * 26))
+                        self._emit(
+                            job,
+                            status="fetching_daily",
+                            progress=pct,
+                            message=f"Waiting for Garmin backfill ({time_txt} elapsed, up to 5 min)…",
+                        )
+
+                    await asyncio.sleep(poll_interval)
+                    elapsed += poll_interval
 
             # Deduplicate combined activities
             seen_ids: set[Any] = set()

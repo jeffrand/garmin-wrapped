@@ -238,7 +238,7 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
     app.state.vault = vault
     app.state.store = store
     app.state.sync_manager = sync_manager
-    webhook_buffer = OAuthWebhookBuffer(ttl_seconds=900)
+    webhook_buffer = OAuthWebhookBuffer(ttl_seconds=1800)
     app.state.webhook_buffer = webhook_buffer
     og_cache: dict[str, bytes] = {}
 

@@ -580,6 +580,11 @@ def test_garmin_oauth_pkce_callback_webhook_and_logo_assets(tmp_path: Path, monk
     from urllib.parse import parse_qs, urlparse
 
     app = create_app(db_path=tmp_path / "oauth.db")
+    # Keep unit test fast while verifying default production wait is 300s (5 minutes)
+    assert app.state.sync_manager.oauth_max_wait_seconds == 300.0
+    app.state.sync_manager.oauth_max_wait_seconds = 2.0
+    app.state.sync_manager.oauth_settle_seconds = 0.1
+    app.state.sync_manager.oauth_poll_interval = 0.05
     with TestClient(app) as client:
         # Unconfigured OAuth reports disabled
         monkeypatch.delenv("GARMIN_CLIENT_ID", raising=False)
