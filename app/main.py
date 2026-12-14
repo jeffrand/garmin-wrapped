@@ -475,7 +475,9 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
             payload = await request.json()
         except Exception:
             payload = {}
+        keys = list(payload.keys()) if isinstance(payload, dict) else []
         ingested = webhook_buffer.ingest_webhook(payload if isinstance(payload, dict) else {})
+        print(f"[garmin-webhook] POST /api/garmin/webhook keys={keys} ingested={ingested}", flush=True)
         return {"status": "ok", "ingested": ingested}
 
     @app.post("/api/garmin/deregister")

@@ -93,11 +93,13 @@ def fetch_garmin_user_id(access_token: str) -> str | None:
             headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
             timeout=10.0,
         )
+        print(f"[garmin-oauth] GET /user/id -> {resp.status_code}", flush=True)
         if resp.status_code == 200:
             data = resp.json() or {}
             return str(data.get("userId") or "").strip() or None
+        print(f"[garmin-oauth] /user/id body: {resp.text[:200]}", flush=True)
     except Exception as exc:
-        logger.debug("Garmin user/id lookup failed: %s", exc)
+        print(f"[garmin-oauth] /user/id error: {exc}", flush=True)
     return None
 
 
@@ -142,24 +144,49 @@ class OAuthWebhookBuffer:
         self._timestamps: dict[str, float] = {}
 
     def ingest_webhook(self, payload: dict[str, Any]) -> int:
-        """Ingest Garmin webhook JSON (activities, dailies, sleeps) keyed by userId."""
+        """Ingest Garmin Push or Ping webhook JSON (activities, dailies, sleeps) keyed by userId."""
         count = 0
         now = time.monotonic()
+
+        # If Garmin sent Ping notifications with callbackURL, pull the actual JSON summaries
+        expanded: dict[str, list[dict[str, Any]]] = {"activities": [], "dailies": [], "sleeps": []}
+        for key in ("activities", "dailies", "sleeps"):
+            for item in payload.get(key) or []:
+                if not isinstance(item, dict):
+                    continue
+                cb_url = item.get("callbackURL")
+                if cb_url and isinstance(cb_url, str) and cb_url.startswith("https://"):
+                    try:
+                        r = requests.get(cb_url, timeout=15.0)
+                        print(f"[garmin-webhook] Ping fetch {key} -> {r.status_code}", flush=True)
+                        if r.status_code == 200:
+                            fetched = r.json()
+                            if isinstance(fetched, list):
+                                for rec in fetched:
+                                    if isinstance(rec, dict):
+                                        if not rec.get("userId") and item.get("userId"):
+                                            rec["userId"] = item["userId"]
+                                        expanded[key].append(rec)
+                                continue
+                    except Exception as exc:
+                        print(f"[garmin-webhook] Ping fetch error ({key}): {exc}", flush=True)
+                expanded[key].append(item)
+
         with self._lock:
             self._purge_locked(now)
-            for item in payload.get("activities") or []:
+            for item in expanded["activities"]:
                 uid = str(item.get("userId") or "").strip()
                 if uid:
                     self._activities.setdefault(uid, []).append(normalize_wellness_activity(item))
                     self._timestamps[uid] = now
                     count += 1
-            for item in payload.get("dailies") or []:
+            for item in expanded["dailies"]:
                 uid = str(item.get("userId") or "").strip()
                 if uid:
                     self._dailies.setdefault(uid, []).append(item)
                     self._timestamps[uid] = now
                     count += 1
-            for item in payload.get("sleeps") or []:
+            for item in expanded["sleeps"]:
                 uid = str(item.get("userId") or "").strip()
                 if uid:
                     self._sleeps.setdefault(uid, []).append(item)
@@ -193,23 +220,40 @@ class OAuthWebhookBuffer:
 
 
 def trigger_garmin_backfill(access_token: str, days: int = 365) -> None:
-    """Request historical activity & daily backfill from Garmin Wellness API (90-day chunks)."""
+    """Request historical activity & daily backfill from Garmin Wellness API (newest 90-day chunks first).
+
+    Evaluation keys are capped at ~100 days/min, so requesting newest activities first ensures
+    immediate 202 Accepted delivery before older chunks or dailies hit 429 rate limits.
+    """
     end_dt = datetime.now(timezone.utc)
     start_dt = end_dt - timedelta(days=days)
     headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/json"}
-    cursor = start_dt
-    while cursor < end_dt:
-        chunk_end = min(cursor + timedelta(days=89), end_dt)
-        params = {
-            "summaryStartTimeInSeconds": int(cursor.timestamp()),
-            "summaryEndTimeInSeconds": int(chunk_end.timestamp()),
-        }
-        for ep in ("backfill/activities", "backfill/dailies", "backfill/sleeps"):
+
+    # Build 89-day chunks from newest -> oldest
+    chunks: list[tuple[datetime, datetime]] = []
+    cursor = end_dt
+    while cursor > start_dt:
+        chunk_start = max(start_dt, cursor - timedelta(days=89))
+        chunks.append((chunk_start, cursor))
+        cursor = chunk_start - timedelta(seconds=1)
+
+    for ep in ("backfill/activities", "backfill/dailies", "backfill/sleeps"):
+        for idx, (c_start, c_end) in enumerate(chunks):
+            params = {
+                "summaryStartTimeInSeconds": int(c_start.timestamp()),
+                "summaryEndTimeInSeconds": int(c_end.timestamp()),
+            }
             try:
-                requests.get(f"{GARMIN_API_BASE}/{ep}", params=params, headers=headers, timeout=8.0)
-            except Exception:
-                pass
-        cursor = chunk_end + timedelta(seconds=1)
+                resp = requests.get(f"{GARMIN_API_BASE}/{ep}", params=params, headers=headers, timeout=10.0)
+                print(
+                    f"[garmin-oauth] GET /{ep} chunk#{idx+1} ({c_start.date()}..{c_end.date()}) -> {resp.status_code} {resp.text[:140]}",
+                    flush=True,
+                )
+                if resp.status_code == 429:
+                    # Stop firing more chunks on this endpoint once rate-limited
+                    break
+            except Exception as exc:
+                print(f"[garmin-oauth] GET /{ep} chunk#{idx+1} error: {exc}", flush=True)
 
 
 def pull_recent_oauth_activities(access_token: str, days: int = 30) -> list[dict[str, Any]]:
