@@ -704,10 +704,21 @@
             </div>`
           )
           .join("");
+        const totalHrs = active ? Number(active.total_hours || 0) : 0;
+        const totalKm = active ? Number(active.total_km || 0) : 0;
+        const summaryParts = [];
+        if (totalKm > 0) {
+          summaryParts.push(`<strong>${escapeHtml(fmtDistance(totalKm, 1))}</strong>`);
+        }
+        summaryParts.push(`<strong>${escapeHtml(totalHrs)} hrs</strong>`);
+        const summaryBanner = active
+          ? `<div class="callout-banner">${escapeHtml(active.emoji)} ${escapeHtml(active.label)} Totals: ${summaryParts.join(" • ")} across ${escapeHtml(active.count)} sessions</div>`
+          : "";
         return `
           <div class="slide-kicker">${escapeHtml(slide.kicker)}</div>
           <h1 class="slide-title">${escapeHtml(slide.title)}</h1>
           <div class="sport-tabs" role="tablist" aria-label="Popular sports">${tabs}</div>
+          ${summaryBanner}
           <div class="glass-grid">${tiles}</div>
         `;
       }
