@@ -30,7 +30,11 @@ GARMIN_API_BASE = "https://apis.garmin.com/wellness-api/rest"
 
 
 def is_oauth_configured() -> bool:
-    return bool((os.getenv("GARMIN_CLIENT_ID") or "").strip() and (os.getenv("GARMIN_CLIENT_SECRET") or "").strip())
+    """Only expose Garmin OAuth UI when explicitly enabled via ENABLE_GARMIN_OAUTH=true."""
+    enabled = (os.getenv("ENABLE_GARMIN_OAUTH") or "").strip().lower() in ("1", "true", "yes")
+    return enabled and bool(
+        (os.getenv("GARMIN_CLIENT_ID") or "").strip() and (os.getenv("GARMIN_CLIENT_SECRET") or "").strip()
+    )
 
 
 def get_oauth_credentials() -> tuple[str, str]:

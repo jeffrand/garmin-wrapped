@@ -599,9 +599,13 @@ def test_garmin_oauth_pkce_callback_webhook_and_logo_assets(tmp_path: Path, monk
         for asset in ("/static/logo.svg", "/static/favicon.svg", "/static/favicon-32.png", "/static/apple-touch-icon.png"):
             assert client.get(asset).status_code == 200
 
-        # Configure OAuth2 PKCE credentials
+        # Configure OAuth2 PKCE credentials (remains hidden until ENABLE_GARMIN_OAUTH=true)
         monkeypatch.setenv("GARMIN_CLIENT_ID", "test-client-id")
         monkeypatch.setenv("GARMIN_CLIENT_SECRET", "test-client-secret")
+        monkeypatch.delenv("ENABLE_GARMIN_OAUTH", raising=False)
+        assert client.get("/api/config").json() == {"oauth_enabled": False}
+
+        monkeypatch.setenv("ENABLE_GARMIN_OAUTH", "true")
         assert client.get("/api/config").json() == {"oauth_enabled": True}
 
         # Step 1: /auth/garmin redirects to Garmin OAuth2 PKCE authorize URL
